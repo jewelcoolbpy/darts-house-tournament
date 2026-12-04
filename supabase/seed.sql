@@ -2,8 +2,8 @@
 -- 再生成: pnpm db:seed:gen
 --
 -- 対戦カード・順位・ブラケットは packages/domain の関数で作っている。
--- 結果が入っている試合は submit_match_result RPC を通すので、
--- version・勝者の次枠・result_logs・大会ステータスが実運用と一致する。
+-- 結果は直接 INSERT/UPDATE。勝者の次枠・result_logs・ステータスを生成時に埋める。
+-- PINは開発用 1234（extensions.crypt でハッシュ化）。本番では使わない。
 --
 -- 開発用の大会PINはすべて 1234。
 
@@ -14,7 +14,7 @@ insert into stores (id, name) values ('00000000-0000-4000-8000-000000000001', '�
 -- ---------------------------------------------------------------- 12月ハウストーナメント（進行中）
 insert into tournaments (id, store_id, name, event_date, start_time, notice, public_slug, status, team_size, entry_mode, input_permission, pin_hash, screen_token, settings) values (
   '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', '12月ハウストーナメント（進行中）', '2026-12-05', '19:30', '飲み物の持ち込みはご遠慮ください', 'dec-house-28', 'draft',
-  2, 'admin_entry', 'own_team', '$2b$10$C6UzMDM.H6dfI/f/IKcEe.devseedhashdevseedhashdevseedha', 'screen-dec-house-28', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
+  2, 'admin_entry', 'own_team', extensions.crypt('1234', extensions.gen_salt('bf')), 'screen-dec-house-28', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
 );
 
 insert into boards (id, tournament_id, name, seq) values ('00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000002', '1番台', 1);
@@ -173,34 +173,56 @@ insert into matches (id, tournament_id, stage_id, group_id, round_no, seq_no, te
 
 update tournaments set status = 'group_stage' where id = '00000000-0000-4000-8000-000000000002';
 
-select submit_match_result('00000000-0000-4000-8000-000000000028', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000029', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002a', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002b', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002c', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002d', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002e', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000002f', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000030', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000031', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000032', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000033', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000034', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000035', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000036', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000037', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000038', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000039', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000003a', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000003b', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000003c', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000003d', 0, 2, 0, 'staff', 'seed');
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000008', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000028';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000028', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-00000000000a', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000029';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000029', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000000d', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002a';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002a', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000010', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002b';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002b', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000013', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002c';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002c', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000012', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002d';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002d', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-000000000016', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002e';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002e', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000018', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000002f';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000002f', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000001b', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000030';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000030', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000001e', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000031';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000031', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-00000000001f', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000032';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000032', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000021', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000033';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000033', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000008', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000034';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000034', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000000b', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000035';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000035', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000000c', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000036';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000036', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-000000000010', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000037';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000037', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000012', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000038';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000038', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000014', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000039';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000039', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-00000000001c', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000003a';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000003a', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000019', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000003b';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000003b', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-000000000018', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000003c';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000003c', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000023', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000003d';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000003d', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
 
 
 -- ---------------------------------------------------------------- 1月ハウストーナメント（準備中）
 insert into tournaments (id, store_id, name, event_date, start_time, notice, public_slug, status, team_size, entry_mode, input_permission, pin_hash, screen_token, settings) values (
   '00000000-0000-4000-8000-000000000060', '00000000-0000-4000-8000-000000000001', '1月ハウストーナメント（準備中）', '2027-01-10', '19:30', '飲み物の持ち込みはご遠慮ください', 'jan-house-draft', 'draft',
-  2, 'admin_entry', 'own_team', '$2b$10$C6UzMDM.H6dfI/f/IKcEe.devseedhashdevseedhashdevseedha', 'screen-jan-house-draft', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
+  2, 'admin_entry', 'own_team', extensions.crypt('1234', extensions.gen_salt('bf')), 'screen-jan-house-draft', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
 );
 
 insert into boards (id, tournament_id, name, seq) values ('00000000-0000-4000-8000-000000000062', '00000000-0000-4000-8000-000000000060', '1番台', 1);
@@ -253,7 +275,7 @@ insert into matches (id, tournament_id, stage_id, group_id, round_no, seq_no, te
 -- ---------------------------------------------------------------- 11月ハウストーナメント（完了）
 insert into tournaments (id, store_id, name, event_date, start_time, notice, public_slug, status, team_size, entry_mode, input_permission, pin_hash, screen_token, settings) values (
   '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000001', '11月ハウストーナメント（完了）', '2026-11-07', '19:30', '飲み物の持ち込みはご遠慮ください', 'nov-house-done', 'draft',
-  2, 'admin_entry', 'own_team', '$2b$10$C6UzMDM.H6dfI/f/IKcEe.devseedhashdevseedhashdevseedha', 'screen-nov-house-done', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
+  2, 'admin_entry', 'own_team', extensions.crypt('1234', extensions.gen_salt('bf')), 'screen-nov-house-done', '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'
 );
 
 insert into boards (id, tournament_id, name, seq) values ('00000000-0000-4000-8000-00000000007c', '00000000-0000-4000-8000-00000000007a', '1番台', 1);
@@ -304,40 +326,51 @@ insert into matches (id, tournament_id, stage_id, group_id, round_no, seq_no, te
 
 update tournaments set status = 'group_stage' where id = '00000000-0000-4000-8000-00000000007a';
 
-select submit_match_result('00000000-0000-4000-8000-000000000088', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000089', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008a', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008b', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008c', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008d', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008e', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-00000000008f', 2, 1, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000090', 2, 0, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000091', 1, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000092', 0, 2, 0, 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000093', 2, 1, 0, 'staff', 'seed');
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000081', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000088';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000088', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000080', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000089';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000089', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000085', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008a';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008a', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-000000000083', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008b';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008b', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000080', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008c';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008c', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-00000000007f', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008d';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008d', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000084', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008e';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008e', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000083', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-00000000008f';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-00000000008f', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+update matches set legs_a = 2, legs_b = 0, winner_team_id = '00000000-0000-4000-8000-00000000007e', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000090';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000090', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 0));
+update matches set legs_a = 1, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000081', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000091';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000091', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+update matches set legs_a = 0, legs_b = 2, winner_team_id = '00000000-0000-4000-8000-000000000083', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000092';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000092', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+update matches set legs_a = 2, legs_b = 1, winner_team_id = '00000000-0000-4000-8000-000000000084', status = 'completed', completed_at = now(), version = 1 where id = '00000000-0000-4000-8000-000000000093';
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000093', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
 
 update stages set status = 'finalized', finalized_at = now(), standings_snapshot = '[{"groupId":"00000000-0000-4000-8000-000000000086","rows":[{"teamId":"00000000-0000-4000-8000-000000000080","rank":1,"played":3,"wins":2,"losses":1,"draws":0,"legsWon":5,"legsLost":3,"legDiff":2,"winRate":0.6666666666666666,"legRate":0.625,"remaining":0,"decidedBy":"legsWon","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-000000000081","rank":2,"played":3,"wins":2,"losses":1,"draws":0,"legsWon":4,"legsLost":3,"legDiff":1,"winRate":0.6666666666666666,"legRate":0.5714285714285714,"remaining":0,"decidedBy":"legsWon","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-00000000007e","rank":3,"played":3,"wins":1,"losses":2,"draws":0,"legsWon":3,"legsLost":4,"legDiff":-1,"winRate":0.3333333333333333,"legRate":0.42857142857142855,"remaining":0,"decidedBy":"legsWon","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-00000000007f","rank":4,"played":3,"wins":1,"losses":2,"draws":0,"legsWon":2,"legsLost":4,"legDiff":-2,"winRate":0.3333333333333333,"legRate":0.3333333333333333,"remaining":0,"decidedBy":"legsWon","tied":false,"rateSubstituted":false}]},{"groupId":"00000000-0000-4000-8000-000000000087","rows":[{"teamId":"00000000-0000-4000-8000-000000000083","rank":1,"played":3,"wins":3,"losses":0,"draws":0,"legsWon":6,"legsLost":1,"legDiff":5,"winRate":1,"legRate":0.8571428571428571,"remaining":0,"decidedBy":"wins","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-000000000084","rank":2,"played":3,"wins":2,"losses":1,"draws":0,"legsWon":4,"legsLost":3,"legDiff":1,"winRate":0.6666666666666666,"legRate":0.5714285714285714,"remaining":0,"decidedBy":"wins","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-000000000085","rank":3,"played":3,"wins":1,"losses":2,"draws":0,"legsWon":4,"legsLost":4,"legDiff":0,"winRate":0.3333333333333333,"legRate":0.5,"remaining":0,"decidedBy":"wins","tied":false,"rateSubstituted":false},{"teamId":"00000000-0000-4000-8000-000000000082","rank":4,"played":3,"wins":0,"losses":3,"draws":0,"legsWon":0,"legsLost":6,"legDiff":-6,"winRate":0,"legRate":0,"remaining":0,"decidedBy":"wins","tied":false,"rateSubstituted":false}]}]' where id = '00000000-0000-4000-8000-00000000007b';
 insert into stages (id, tournament_id, kind, seq, match_format, config, status) values ('00000000-0000-4000-8000-000000000094', '00000000-0000-4000-8000-00000000007a', 'single_elimination', 2, '{"type":"first_to","legs":2}', '{"seeding":"standard","thirdPlace":true}', 'active');
 
-insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
-  '00000000-0000-4000-8000-000000000097', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 2, 15, 1, null, null, null, null, null, null, false, 'pending', null, null
+insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, legs_a, legs_b, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
+  '00000000-0000-4000-8000-000000000097', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 2, 15, 1, '00000000-0000-4000-8000-000000000083', '00000000-0000-4000-8000-000000000080', 2, 1, null, null, null, null, false, 'completed', '00000000-0000-4000-8000-000000000083', now()
 );
-insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
-  '00000000-0000-4000-8000-000000000098', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 2, 16, 0, null, null, null, null, null, null, false, 'pending', null, null
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000097', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 2, 'legs_b', 1));
+insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, legs_a, legs_b, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
+  '00000000-0000-4000-8000-000000000098', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 2, 16, 0, '00000000-0000-4000-8000-000000000081', '00000000-0000-4000-8000-000000000084', 1, 2, null, null, null, null, false, 'completed', '00000000-0000-4000-8000-000000000084', now()
 );
-insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
-  '00000000-0000-4000-8000-000000000095', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 1, 13, 0, '00000000-0000-4000-8000-000000000083', '00000000-0000-4000-8000-000000000081', '00000000-0000-4000-8000-000000000098', 'a', '00000000-0000-4000-8000-000000000097', 'a', false, 'pending', null, null
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000098', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 1, 'legs_b', 2));
+insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, legs_a, legs_b, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
+  '00000000-0000-4000-8000-000000000095', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 1, 13, 0, '00000000-0000-4000-8000-000000000083', '00000000-0000-4000-8000-000000000081', 0, 2, '00000000-0000-4000-8000-000000000098', 'a', '00000000-0000-4000-8000-000000000097', 'a', false, 'completed', '00000000-0000-4000-8000-000000000081', now()
 );
-insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
-  '00000000-0000-4000-8000-000000000096', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 1, 14, 1, '00000000-0000-4000-8000-000000000080', '00000000-0000-4000-8000-000000000084', '00000000-0000-4000-8000-000000000098', 'b', '00000000-0000-4000-8000-000000000097', 'b', false, 'pending', null, null
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000095', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
+insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id, legs_a, legs_b, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (
+  '00000000-0000-4000-8000-000000000096', '00000000-0000-4000-8000-00000000007a', '00000000-0000-4000-8000-000000000094', 1, 14, 1, '00000000-0000-4000-8000-000000000080', '00000000-0000-4000-8000-000000000084', 0, 2, '00000000-0000-4000-8000-000000000098', 'b', '00000000-0000-4000-8000-000000000097', 'b', false, 'completed', '00000000-0000-4000-8000-000000000084', now()
 );
+insert into result_logs (match_id, action, actor_type, actor_ref, after) values ('00000000-0000-4000-8000-000000000096', 'submit', 'system', 'seed', jsonb_build_object('legs_a', 0, 'legs_b', 2));
 
-update tournaments set status = 'knockout' where id = '00000000-0000-4000-8000-00000000007a';
-
-select submit_match_result('00000000-0000-4000-8000-000000000095', 0, 2, (select version from matches where id = '00000000-0000-4000-8000-000000000095'), 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000096', 0, 2, (select version from matches where id = '00000000-0000-4000-8000-000000000096'), 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000097', 2, 1, (select version from matches where id = '00000000-0000-4000-8000-000000000097'), 'staff', 'seed');
-select submit_match_result('00000000-0000-4000-8000-000000000098', 1, 2, (select version from matches where id = '00000000-0000-4000-8000-000000000098'), 'staff', 'seed');
+update tournaments set status = 'finished' where id = '00000000-0000-4000-8000-00000000007a';
 
 commit;

@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const supabaseDir = join(here, '..');
@@ -33,7 +34,8 @@ export async function migrationFiles(): Promise<string[]> {
  * マイグレーションが素の PostgreSQL に適用できること自体が検証のひとつ。
  */
 export async function createDb(options: { seed?: boolean } = {}): Promise<Db> {
-  const pg = await PGlite.create();
+  // pgcrypto（crypt/gen_salt/digest/gen_random_bytes）を使うため contrib をロードする
+  const pg = await PGlite.create({ extensions: { pgcrypto } });
 
   const bootstrap = await readFile(join(supabaseDir, 'pglite', 'bootstrap.sql'), 'utf8');
   await pg.exec(bootstrap);
@@ -106,6 +108,11 @@ export const ALL_TABLES = [
   'matches',
   'rank_overrides',
   'result_logs',
+  'participant_sessions',
+  'pin_attempts',
+  'pin_attempts_tournament',
+  'group_boards',
+  'rank_override_items',
 ] as const;
 
 /** 公開ビュー（12.5 / 13.4） */
@@ -119,6 +126,14 @@ export const PUBLIC_VIEWS = [
   'public_boards',
   'public_matches',
   'public_rank_overrides',
+] as const;
+
+/** anon（参加者）が EXECUTE を持つ公開RPC（設計書 12.5）。これ以外の public 関数は anon 実行不可 */
+export const ANON_RPCS = [
+  'verify_pin(text, text, text)',
+  'select_participant_team(text, uuid, uuid)',
+  'start_match(uuid, int, text)',
+  'submit_match_result(uuid, int, int, int, text)',
 ] as const;
 
 /** 公開してはいけない列（12.5） */

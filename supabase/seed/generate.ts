@@ -100,9 +100,9 @@ const specs: readonly TournamentSpec[] = [
 ];
 
 const STORE_ID = nextUuid();
-const PIN_HASH =
-  // 開発用PIN「1234」の bcrypt ハッシュ（本番では Server Action が生成する）
-  '$2b$10$C6UzMDM.H6dfI/f/IKcEe.devseedhashdevseedhashdevseedha';
+// 開発用PIN「1234」。適用時に DB 側で本物の bcrypt ハッシュを生成する（medium 4 の修正）。
+// seed はローカル／開発用プロジェクトでのみ適用され、本番では走らない。
+const PIN_HASH_SQL = "extensions.crypt('1234', extensions.gen_salt('bf'))";
 
 const lines: string[] = [];
 const push = (line = ''): void => void lines.push(line);
@@ -111,8 +111,8 @@ push('-- このファイルは supabase/seed/generate.ts が生成する。直�
 push('-- 再生成: pnpm db:seed:gen');
 push('--');
 push('-- 対戦カード・順位・ブラケットは packages/domain の関数で作っている。');
-push('-- 結果が入っている試合は submit_match_result RPC を通すので、');
-push('-- version・勝者の次枠・result_logs・大会ステータスが実運用と一致する。');
+push('-- 結果は直接 INSERT/UPDATE。勝者の次枠・result_logs・ステータスを生成時に埋める。');
+push('-- PINは開発用 1234（extensions.crypt でハッシュ化）。本番では使わない。');
 push('--');
 push('-- 開発用の大会PINはすべて 1234。');
 push();
@@ -146,7 +146,7 @@ for (const spec of specs) {
       ` ${sqlText('飲み物の持ち込みはご遠慮ください')}, ${sqlText(spec.slug)}, 'draft',`,
   );
   push(
-    `  2, 'admin_entry', 'own_team', ${sqlText(PIN_HASH)}, ${sqlText(`screen-${spec.slug}`)},` +
+    `  2, 'admin_entry', 'own_team', ${PIN_HASH_SQL}, ${sqlText(`screen-${spec.slug}`)},` +
       ` '{"withdrawalPolicy":"walkover_loss","autoCall":true,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}'`,
   );
   push(');');
@@ -270,7 +270,7 @@ for (const spec of specs) {
     push();
   }
 
-  // 予選結果（RPC 経由）
+  // 予選結果（直接 UPDATE ＋ result_logs）
   const played = Math.round(rrMatches.length * spec.groupProgress);
   const results = new Map<string, readonly [number, number]>();
   for (let i = 0; i < played; i++) {
@@ -278,8 +278,14 @@ for (const spec of specs) {
     if (!match) continue;
     const score = pickScore(rng);
     results.set(match.id, score);
+    const winner = score[0] > score[1] ? match.teamA : match.teamB;
     push(
-      `select submit_match_result(${sqlText(match.id)}, ${score[0]}, ${score[1]}, 0, 'staff', 'seed');`,
+      `update matches set legs_a = ${score[0]}, legs_b = ${score[1]}, winner_team_id = ${sqlText(winner)},` +
+        ` status = 'completed', completed_at = now(), version = 1 where id = ${sqlText(match.id)};`,
+    );
+    push(
+      `insert into result_logs (match_id, action, actor_type, actor_ref, after) values (` +
+        `${sqlText(match.id)}, 'submit', 'system', 'seed', jsonb_build_object('legs_a', ${score[0]}, 'legs_b', ${score[1]}));`,
     );
   }
   if (played > 0) push();
@@ -344,43 +350,91 @@ for (const spec of specs) {
     seqByKey.set(match.key, seqNo);
   }
 
+  // ブラケットの進行を JS で決定的にシミュレートし、最終状態を直接 INSERT する。
+  // 旧版は submit_match_result RPC を呼んでいたが、RPC は auth を要求するため seed からは呼ばない。
+  interface KoState {
+    teamA: TeamId | null;
+    teamB: TeamId | null;
+    legsA: number | null;
+    legsB: number | null;
+    winner: TeamId | null;
+    status: 'pending' | 'walkover' | 'completed';
+    completed: boolean;
+  }
+  const state = new Map<string, KoState>();
+  for (const m of bracket) {
+    state.set(m.key, {
+      teamA: m.teamA,
+      teamB: m.teamB,
+      legsA: null,
+      legsB: null,
+      winner: m.winnerTeamId,
+      status: m.isBye ? 'walkover' : 'pending',
+      completed: m.isBye,
+    });
+  }
+  const place = (key: string | null, slot: 'a' | 'b' | null, team: TeamId | null): void => {
+    if (!key || !slot || !team) return;
+    const st = state.get(key);
+    if (!st) return;
+    if (slot === 'a') st.teamA = team;
+    else st.teamB = team;
+  };
+  // BYE の勝者を次へ
+  for (const m of bracket) {
+    if (!m.isBye) continue;
+    place(m.nextMatchKey, m.nextSlot, m.winnerTeamId);
+  }
+  // 上の山から順に全試合を消化（決勝まで完了した大会を作る）
+  for (const m of bracket) {
+    const st = state.get(m.key);
+    if (!st || st.completed || st.teamA === null || st.teamB === null) continue;
+    const score = pickScore(rng);
+    st.legsA = score[0];
+    st.legsB = score[1];
+    st.winner = score[0] > score[1] ? st.teamA : st.teamB;
+    const loser = st.winner === st.teamA ? st.teamB : st.teamA;
+    st.status = 'completed';
+    st.completed = true;
+    place(m.nextMatchKey, m.nextSlot, st.winner);
+    place(m.loserNextMatchKey, m.loserNextSlot, loser);
+  }
+
   // next_match_id の参照先が先に存在する必要があるため、後のラウンドから INSERT する
   const ordered = [...bracket].sort((a, b) => b.roundNo - a.roundNo);
-
   for (const match of ordered) {
     const id = idByKey.get(match.key);
     const seq = seqByKey.get(match.key);
-    if (id === undefined || seq === undefined) continue;
+    const st = state.get(match.key);
+    if (id === undefined || seq === undefined || !st) continue;
     const nextId = match.nextMatchKey === null ? null : (idByKey.get(match.nextMatchKey) ?? null);
     const loserNextId =
       match.loserNextMatchKey === null ? null : (idByKey.get(match.loserNextMatchKey) ?? null);
+    const completedAt = st.completed ? 'now()' : 'null';
     push(
       `insert into matches (id, tournament_id, stage_id, round_no, seq_no, bracket_pos, team_a_id, team_b_id,` +
-        ` next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (`,
+        ` legs_a, legs_b, next_match_id, next_slot, loser_next_match_id, loser_next_slot, is_bye, status, winner_team_id, completed_at) values (`,
     );
     push(
       `  ${sqlText(id)}, ${sqlText(tournamentId)}, ${sqlText(koStageId)}, ${match.roundNo}, ${seq}, ${match.posInRound},` +
-        ` ${sqlText(match.teamA)}, ${sqlText(match.teamB)}, ${sqlText(nextId)}, ${sqlText(match.nextSlot)},` +
-        ` ${sqlText(loserNextId)}, ${sqlText(match.loserNextSlot)}, ${match.isBye},` +
-        ` ${match.isBye ? "'walkover'" : "'pending'"}, ${sqlText(match.winnerTeamId)}, ${match.isBye ? 'now()' : 'null'}`,
+        ` ${sqlText(st.teamA)}, ${sqlText(st.teamB)}, ${st.legsA ?? 'null'}, ${st.legsB ?? 'null'},` +
+        ` ${sqlText(nextId)}, ${sqlText(match.nextSlot)}, ${sqlText(loserNextId)}, ${sqlText(match.loserNextSlot)},` +
+        ` ${match.isBye}, '${st.status}', ${sqlText(st.winner)}, ${completedAt}`,
     );
     push(');');
+    if (st.completed && !match.isBye) {
+      push(
+        `insert into result_logs (match_id, action, actor_type, actor_ref, after) values (` +
+          `${sqlText(id)}, 'submit', 'system', 'seed', jsonb_build_object('legs_a', ${st.legsA ?? 0}, 'legs_b', ${st.legsB ?? 0}));`,
+      );
+    }
   }
   push();
-  push(`update tournaments set status = 'knockout' where id = ${sqlText(tournamentId)};`);
-  push();
-
-  // 決勝の結果を上の山から順に RPC で確定する（勝者は RPC が次の枠へ入れる）
-  for (const match of bracket) {
-    if (match.isBye) continue;
-    const id = idByKey.get(match.key);
-    if (id === undefined) continue;
-    const score = pickScore(rng);
-    push(
-      `select submit_match_result(${sqlText(id)}, ${score[0]}, ${score[1]},` +
-        ` (select version from matches where id = ${sqlText(id)}), 'staff', 'seed');`,
-    );
-  }
+  // 決勝ステージが全部終わっていれば大会は完了
+  const allKoDone = bracket.every((m) => state.get(m.key)?.completed);
+  push(
+    `update tournaments set status = '${allKoDone ? 'finished' : 'knockout'}' where id = ${sqlText(tournamentId)};`,
+  );
   push();
 }
 

@@ -109,17 +109,16 @@ describe('将来オブジェクトの既定権限（12.5）', () => {
     expect(rows[0]).toEqual({ anon: false, authed: false });
   });
 
-  it('public スキーマの関数は anon が実行できない（RPC も含めて全件）', async () => {
+  it('public スキーマの関数は、公開RPC以外は anon が実行できない', async () => {
+    // 静的化後、anon は参加者向けRPC（verify_pin / select_participant_team / start_match / submit_match_result）だけ実行できる
+    const allowed = new Set(['verify_pin', 'select_participant_team', 'start_match', 'submit_match_result']);
     const rows = await db.query<{ name: string; anon: boolean }>(
-      `select p.proname as name,
-              has_function_privilege('anon', p.oid, 'EXECUTE') as anon
-       from pg_proc p
-       where p.pronamespace = 'public'::regnamespace
-       order by p.proname`,
+      `select p.proname as name, has_function_privilege('anon', p.oid, 'EXECUTE') as anon
+       from pg_proc p where p.pronamespace = 'public'::regnamespace order by p.proname`,
     );
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
-      expect(row.anon, row.name).toBe(false);
+      expect(row.anon, row.name).toBe(allowed.has(row.name));
     }
   });
 });

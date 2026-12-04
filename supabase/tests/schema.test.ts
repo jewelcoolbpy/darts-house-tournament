@@ -13,7 +13,7 @@ afterAll(async () => {
 });
 
 describe('マイグレーション（設計書 12.1 / 12.3）', () => {
-  it('12.1 の12テーブルがすべて作られる', async () => {
+  it('12.1 の全テーブルが作られる', async () => {
     const rows = await db.query<{ table_name: string }>(
       `select table_name from information_schema.tables
        where table_schema = 'public' and table_type = 'BASE TABLE'

@@ -84,7 +84,7 @@
 
 1. 参加者が大会URL（QRコード）を開く。閲覧はこの時点で可能
 2. 結果入力しようとすると「大会PIN」の入力を求められる（店内に掲示）
-3. ブラウザがDBの `verify_pin(slug, pin)` を呼ぶ。PINが正しければ、サーバー側（DB関数内）でランダムな参加者トークンを発行し、そのハッシュと `tournament_id`・有効期限（大会当日中）をDBに保存して、トークンの平文だけをブラウザに返す
+3. ブラウザがDBの `verify_pin(slug, pin, client_id)` を呼ぶ。大会が group_stage / knockout のときだけ受け付ける。PINが正しければ、サーバー側（DB関数内）でランダムな参加者トークンを発行し、そのハッシュと `tournament_id`・有効期限（`event_date` の翌日 05:00 JST）をDBに保存して、トークンの平文だけをブラウザに返す。誤PIN・ロック中は例外ではなく `{ ok:false }` を返し、失敗回数の更新をコミットする
 4. ブラウザはトークンを `localStorage` に保存する。以後の結果入力RPCは毎回このトークンを引数で渡す。DB側はトークンのハッシュを照合して本人確認する（PIN再入力不要）
 5. 「あなたのチームは？」と一覧から自分のチームを選ぶ。選択結果もlocalStorageに保存し、間違えたら「チームを変更」から選び直せる（トークンは有効なままなのでPIN再入力は不要）
 
@@ -705,7 +705,7 @@ GitHub Pages の公開URLはサブパス（`https://<user>.github.io/darts-house
 
 ## 12. データモデル
 
-テーブルは14個。中心は matches で、予選・決勝・順位決定戦のすべての試合を1つのテーブルで扱う。×（対戦なし）と順位は保存せず、matches から導出する。参加者トークンと PIN 失敗回数は、静的ホスティング（11章）に伴いサーバーのCookie／セッションを使えないぶんをDBで持つための2テーブル。
+テーブルは17個。中心は matches で、予選・決勝・順位決定戦のすべての試合を1つのテーブルで扱う。×（対戦なし）と順位は保存せず、matches から導出する。参加者トークンと PIN 失敗回数は、静的ホスティング（11章）に伴いサーバーのCookie／セッションを使えないぶんをDBで持つための2テーブル。さらに `group_boards`・`rank_override_items` は、グループ専用ボードと順位手動決定の順序を UUID 配列ではなく中間表（FK＋UNIQUE）で参照整合させるためのテーブル。
 
 ### 12.1 テーブル一覧
 
@@ -724,7 +724,10 @@ GitHub Pages の公開URLはサブパス（`https://<user>.github.io/darts-house
 | rank\_overrides | 同率時の抽選・手動決定 | groups |
 | result\_logs | 入力・修正・呼び出しの操作履歴 | matches |
 | participant\_sessions | 参加者トークン（ハッシュのみ保存・大会当日中の有効期限） | tournaments, teams |
-| pin\_attempts | PIN失敗回数（レート制限。識別子＋大会ごと） | tournaments |
+| pin\_attempts | PIN失敗回数（端末識別子＋大会ごと。5回/10分でロック） | tournaments |
+| pin\_attempts\_tournament | PIN失敗の大会別補助レート制限 | tournaments |
+| group\_boards | グループ専用ボード（配列 board\_ids の正規化） | groups, boards |
+| rank\_override\_items | 順位手動決定の順序（配列 ordered\_team\_ids の正規化） | rank\_overrides, teams |
 
 ### 12.2 大会ステータス
 
@@ -819,7 +822,7 @@ create table groups (
   name text not null,                            -- 'A','B',...
   seq smallint not null,
   matches_per_team smallint not null,
-  board_ids uuid[],                              -- グループ専用ボード（null=共用）
+  -- グループ専用ボードは group_boards 中間表に正規化（配列をやめFK/UNIQUEで整合。null扱い=共用）
   pair_seed bigint not null                      -- 対戦カード生成の乱数シード
 );
 
@@ -872,7 +875,7 @@ create unique index matches_rr_pair_uniq on matches
 create table rank_overrides (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references groups on delete cascade,
-  ordered_team_ids uuid[] not null,              -- 決定した順序
+  -- 決定した順序は rank_override_items 中間表に正規化（position付き・FKで整合）
   method text not null check (method in ('lottery','manual','playoff')),
   basis_hash text not null,                      -- 決定時点の結果のハッシュ。結果が変われば無効
   decided_by uuid references auth.users,
@@ -906,15 +909,46 @@ create index participant_sessions_lookup on participant_sessions (tournament_id,
 -- PIN失敗回数（レート制限。端末＋IPの代わりに、ブラウザが送る識別子＋大会で数える。3.4 / 14章）
 create table pin_attempts (
   tournament_id uuid not null references tournaments on delete cascade,
-  client_id text not null,                       -- ブラウザが持つ識別子（localStorageの乱数）
+  client_id text not null,                       -- ブラウザが持つ識別子（localStorageの乱数。最大64文字）
   failed_count int not null default 0,
   locked_until timestamptz,                      -- ロック解除時刻（5回失敗で now()+10分）
   updated_at timestamptz not null default now(),
-  primary key (tournament_id, client_id)
+  primary key (tournament_id, client_id),
+  check (char_length(client_id) between 8 and 64)
+);
+
+-- 大会別の補助レート制限（端末別のロックは client_id を変えると回避できるため、大会単位でも数える）
+create table pin_attempts_tournament (
+  tournament_id uuid primary key references tournaments on delete cascade,
+  window_started_at timestamptz not null default now(),
+  failed_count int not null default 0,
+  locked_until timestamptz
+);
+
+-- グループ専用ボード（配列 board_ids の正規化。FK/UNIQUE で整合）
+create table group_boards (
+  group_id uuid not null references groups on delete cascade,
+  board_id uuid not null references boards on delete cascade,
+  tournament_id uuid not null references tournaments on delete cascade,
+  primary key (group_id, board_id),
+  -- board が同じ大会に属することを保証
+  foreign key (tournament_id, board_id) references boards (tournament_id, id) on delete cascade
+);
+
+-- 順位手動決定の順序（配列 ordered_team_ids の正規化。position 付き）
+create table rank_override_items (
+  rank_override_id uuid not null references rank_overrides on delete cascade,
+  position smallint not null,                    -- 0 始まりの順位
+  team_id uuid not null references teams on delete cascade,
+  primary key (rank_override_id, team_id),
+  unique (rank_override_id, position)
 );
 ```
 
-`participant_sessions` と `pin_attempts` は、静的ホスティングでサーバー側セッションを持てないぶんをDBで肩代わりする。トークンの平文はブラウザの localStorage にだけ置き、DBには sha256 ハッシュを保存して照合する（PINのハッシュ化は bcrypt だが、トークンは十分長いランダム値なので sha256 で十分）。
+`participant_sessions` と `pin_attempts`（＋大会別の `pin_attempts_tournament`）は、静的ホスティングでサーバー側セッションを持てないぶんをDBで肩代わりする。トークンの平文はブラウザの localStorage にだけ置き、DBには sha256 ハッシュを保存して照合する（PINのハッシュ化は bcrypt だが、トークンは十分長いランダム値なので sha256 で十分）。
+`group_boards` と `rank_override_items` は、グループ専用ボードと順位手動決定の順序を UUID 配列ではなく中間表（FK＋UNIQUE）で参照整合させる。配列だと参照先の削除で孤児UUIDが残るため。
+
+PINのレート制限は二段で受け止める：端末別（`pin_attempts`、同一 client_id で5回/10分ロック）＋大会別（`pin_attempts_tournament`、1大会あたり誤PINが一定回数/時間でロック）。client_id は攻撃者が変更できるため端末別だけでは総当たりを完全には防げない。これは「PINは店内掲示の低リスク情報」として残余リスクを明示的に受容したうえで、大会別の補助制限と bcrypt のコストで緩和する（設計書 14）。トークンの有効期限は「大会当日中」＝ `event_date` の翌日 05:00（Asia/Tokyo）までとする。
 
 ### 12.4 設定JSONの型
 
@@ -967,6 +1001,9 @@ export interface TournamentSettings {
   - **参加者用RPC**（試合開始・結果入力など）は `anon`（と `authenticated`）に EXECUTE を与え、引数の参加者トークン（3.2）を関数内で検証する。トークンのハッシュ照合・有効期限・大会一致・入力権限（3.3：own\_team / anyone\_with\_pin / admin\_only）を確認してから書き込む
   - **PIN検証RPC** `verify_pin` は `anon` に EXECUTE を与える。PINのハッシュ照合（pgcrypto）・失敗回数のレート制限・参加者トークンの発行をすべて関数内で行う
   - 操作者（result\_logs の actor\_type / actor\_ref）はクライアントの申告ではなく、関数内の確認結果（`auth.uid()` またはトークンの team\_id）から決める
+  - スタッフのJWTと参加者トークンが同時に来たら**スタッフを優先**する（auth.uid が大会の店舗所属なら actor=staff。admin_only でも入力でき own_team 制約もかからない）。所属が無いときだけトークンを参加者として扱う
+  - 全RPCの戻り値は `{ ok:true, data } | { ok:false, code, message }` の jsonb に統一する（13.1）。関数シグネチャを変えるときは旧シグネチャを明示的に DROP してから作る（CREATE OR REPLACE では引数・戻り値を変えられない）
+  - pgcrypto の関数（crypt / digest / gen_random_bytes）は `search_path=''` 下で完全修飾（`extensions.crypt` 等）で呼ぶ
   - 補助関数（所属判定・トークン検証など、PostgREST から直接呼ばせたくないもの）は `app` スキーマに置き、anon / authenticated に USAGE を与えない
 
 ## 13. API・リアルタイム同期

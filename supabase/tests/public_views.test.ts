@@ -46,10 +46,11 @@ beforeAll(async () => {
               '40000000-0000-4000-8000-00000000000${n}', '50000000-0000-4000-8000-00000000000${n}',
               1, 1, '30000000-0000-4000-8000-00000000000${n}');
 
-      insert into rank_overrides (group_id, ordered_team_ids, method, basis_hash, decided_by)
-      values ('50000000-0000-4000-8000-00000000000${n}',
-              array['30000000-0000-4000-8000-00000000000${n}'::uuid, '30000000-0000-4000-8000-00000000000${n}'::uuid],
+      insert into rank_overrides (id, group_id, method, basis_hash, decided_by)
+      values ('80000000-0000-4000-8000-00000000000${n}', '50000000-0000-4000-8000-00000000000${n}',
               'lottery', 'BASIS_HASH', null);
+      insert into rank_override_items (rank_override_id, position, team_id)
+      values ('80000000-0000-4000-8000-00000000000${n}', 0, '30000000-0000-4000-8000-00000000000${n}');
     `);
   }
 });

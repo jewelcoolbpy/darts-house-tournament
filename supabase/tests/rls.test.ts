@@ -47,7 +47,7 @@ afterAll(async () => {
 });
 
 describe('RLS（設計書 12.5）', () => {
-  it('12テーブルすべてで RLS が有効', async () => {
+  it('全テーブルで RLS が有効', async () => {
     const rows = await db.query<{ relname: string; relrowsecurity: boolean }>(
       `select relname, relrowsecurity from pg_class
        where relnamespace = 'public'::regnamespace and relkind = 'r'
@@ -116,7 +116,9 @@ describe('anon は元テーブルに触れない（フェーズ2の完了条件�
     }
   });
 
-  it('authenticated には SELECT だけがある', async () => {
+  it('authenticated は SELECT だけ。セッション/PINテーブルは一切の権限なし（RPC専用）', async () => {
+    // 参加者トークン・PIN失敗回数は RPC（SECURITY DEFINER）からしか触らない
+    const rpcOnly = new Set(['participant_sessions', 'pin_attempts', 'pin_attempts_tournament']);
     for (const table of ALL_TABLES) {
       const rows = await db.query<{ select: boolean; insert: boolean; update: boolean; delete: boolean }>(
         `select has_table_privilege('authenticated', $1, 'SELECT') as select,
@@ -125,7 +127,8 @@ describe('anon は元テーブルに触れない（フェーズ2の完了条件�
                 has_table_privilege('authenticated', $1, 'DELETE') as delete`,
         [table],
       );
-      expect(rows[0], table).toEqual({ select: true, insert: false, update: false, delete: false });
+      const expectedSelect = !rpcOnly.has(table);
+      expect(rows[0], table).toEqual({ select: expectedSelect, insert: false, update: false, delete: false });
     }
   });
 

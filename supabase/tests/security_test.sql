@@ -7,7 +7,7 @@
 -- 完了条件（設計書 15.2 フェーズ2）: anon で書き込めないことを SQL テストで確認する。
 
 begin;
-select plan(38);
+select plan(41);
 
 -- ---------------------------------------------------------------- RLS
 
@@ -20,8 +20,8 @@ select ok(
 select is(
   (select count(*)::int from pg_class
    where relnamespace = 'public'::regnamespace and relkind = 'r'),
-  12,
-  '設計書 12.1 の12テーブルがある'
+  17,
+  '設計書 12.1 のテーブルがある'
 );
 
 select is(
@@ -75,10 +75,15 @@ select throws_ok($$ select * from matches $$, '42501', null, 'anon は matches �
 select lives_ok($$ select * from public_tournaments limit 1 $$, 'anon は public_tournaments を select できる');
 select lives_ok($$ select * from public_matches limit 1 $$, 'anon は public_matches を select できる');
 
--- RPC は呼べない
+-- スタッフ専用RPCは anon から呼べない（permission denied）
 select throws_ok(
-  $$ select submit_match_result(gen_random_uuid(), 2, 0, 0, 'player', 'x') $$,
-  '42501', null, 'anon は submit_match_result を呼べない'
+  $$ select call_match(gen_random_uuid(), gen_random_uuid(), 0) $$,
+  '42501', null, 'anon は call_match を呼べない'
+);
+-- 参加者RPCは EXECUTE はあるが、トークンなしでは FORBIDDEN（例外コードは P0001）
+select throws_ok(
+  $$ select submit_match_result(gen_random_uuid(), 2, 0, 0, null) $$,
+  'P0001', null, 'anon はトークンなしで submit_match_result を実行できない'
 );
 
 -- ヘルパーのスキーマにも到達できない
@@ -124,27 +129,34 @@ select is(
 
 -- ---------------------------------------------------------------- RPC の権限
 
+-- anon が実行できる public 関数は、参加者向けの4つだけ（設計書 12.5）
 select is(
   (select count(*)::int from pg_proc p
    where p.pronamespace = 'public'::regnamespace
      and has_function_privilege('anon', p.oid, 'EXECUTE')),
-  0,
-  'public スキーマの関数はどれも anon から実行できない'
+  4,
+  'anon が実行できる public 関数は参加者RPCの4つだけ'
 );
+select ok(has_function_privilege('anon', 'public.verify_pin(text,text,text)', 'EXECUTE'), 'anon は verify_pin を呼べる');
+select ok(has_function_privilege('anon', 'public.select_participant_team(text,uuid,uuid)', 'EXECUTE'), 'anon は select_participant_team を呼べる');
+select ok(has_function_privilege('anon', 'public.start_match(uuid,int,text)', 'EXECUTE'), 'anon は start_match を呼べる');
+select ok(has_function_privilege('anon', 'public.submit_match_result(uuid,int,int,int,text)', 'EXECUTE'), 'anon は submit_match_result を呼べる');
 
+-- スタッフ専用RPCは anon から実行できない
+select ok(not has_function_privilege('anon', 'public.call_match(uuid,uuid,int)', 'EXECUTE'), 'anon は call_match を呼べない');
+select ok(not has_function_privilege('anon', 'public.correct_result(uuid,int,int,int)', 'EXECUTE'), 'anon は correct_result を呼べない');
+select ok(not has_function_privilege('anon', 'public.withdraw_team(uuid,text)', 'EXECUTE'), 'anon は withdraw_team を呼べない');
+
+-- 旧シグネチャ（actor引数つき）の関数は残っていない
 select is(
   (select count(*)::int from pg_proc p
-   where p.pronamespace = 'public'::regnamespace
-     and has_function_privilege('authenticated', p.oid, 'EXECUTE')),
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('submit_match_result','call_match','withdraw_team')
+     and pg_get_function_identity_arguments(p.oid) like '%text, text%'),
   0,
-  'public スキーマの関数はどれも authenticated から実行できない'
+  '旧シグネチャ（actor引数つき）のRPCは存在しない'
 );
-
-select ok(has_function_privilege('service_role', 'public.submit_match_result(uuid,int,int,int,text,text)', 'EXECUTE'), 'service_role は submit_match_result を呼べる');
-select ok(has_function_privilege('service_role', 'public.correct_result(uuid,int,int,int,text)', 'EXECUTE'), 'service_role は correct_result を呼べる');
-select ok(has_function_privilege('service_role', 'public.cancel_result(uuid,int,text)', 'EXECUTE'), 'service_role は cancel_result を呼べる');
-select ok(has_function_privilege('service_role', 'public.call_match(uuid,uuid,int,text,text)', 'EXECUTE'), 'service_role は call_match を呼べる');
-select ok(has_function_privilege('service_role', 'public.withdraw_team(uuid,text,text)', 'EXECUTE'), 'service_role は withdraw_team を呼べる');
 
 select ok(not has_schema_privilege('anon', 'app', 'USAGE'), 'anon は app スキーマの USAGE を持たない');
 

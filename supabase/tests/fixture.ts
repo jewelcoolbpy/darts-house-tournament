@@ -2,6 +2,9 @@ import type { Db } from './helpers';
 
 export const ids = {
   store: '10000000-0000-4000-8000-000000000001',
+  otherStore: '10000000-0000-4000-8000-000000000002',
+  staff: 'aaaa0000-0000-4000-8000-000000000001',
+  otherStaff: 'aaaa0000-0000-4000-8000-000000000002',
   tournament: '20000000-0000-4000-8000-000000000001',
   rrStage: '21000000-0000-4000-8000-000000000001',
   koStage: '22000000-0000-4000-8000-000000000001',
@@ -21,10 +24,18 @@ export const ids = {
  */
 export async function seedFixture(db: Db): Promise<void> {
   await db.exec(`
-    insert into stores (id, name) values ('${ids.store}', '店舗');
+    insert into stores (id, name) values ('${ids.store}', '店舗'), ('${ids.otherStore}', '別店舗');
 
+    insert into auth.users (id, email) values
+      ('${ids.staff}', 'staff@example.com'), ('${ids.otherStaff}', 'other@example.com');
+    insert into store_members (store_id, user_id, role) values
+      ('${ids.store}', '${ids.staff}', 'owner'),
+      ('${ids.otherStore}', '${ids.otherStaff}', 'owner');
+
+    -- PIN は 1234（本物の bcrypt）。入力権限は既定 own_team
     insert into tournaments (id, store_id, name, event_date, public_slug, entry_mode, pin_hash, screen_token, status, settings)
-    values ('${ids.tournament}', '${ids.store}', '大会', '2026-12-05', 'fixture1', 'admin_entry', 'h', 't', 'group_stage',
+    values ('${ids.tournament}', '${ids.store}', '大会', '2026-12-05', 'fixture1', 'admin_entry',
+            extensions.crypt('1234', extensions.gen_salt('bf')), 't', 'group_stage',
             '{"withdrawalPolicy":"walkover_loss","autoCall":false,"callMeansStart":false,"restMinutes":3,"checkedInOnly":false}');
 
     insert into stages (id, tournament_id, kind, seq, match_format, config) values
@@ -75,4 +86,35 @@ export async function matchRow(db: Db, id: string): Promise<Record<string, unkno
   const row = rows[0];
   if (!row) throw new Error(`match not found: ${id}`);
   return row;
+}
+
+
+/** 参加者トークンを1つ発行する（verify_pin を通す）。team を選べば select も行う */
+export async function mintToken(
+  db: Db,
+  opts: { pin?: string; clientId?: string; teamId?: string } = {},
+): Promise<string> {
+  const pin = opts.pin ?? '1234';
+  const clientId = opts.clientId ?? `client-${Math.random().toString(36).slice(2, 12)}`;
+  const rows = await db.query<{ r: { ok: boolean; data?: { token: string } } }>(
+    `select verify_pin('fixture1', $1, $2) as r`,
+    [pin, clientId],
+  );
+  const token = rows[0]?.r.data?.token;
+  if (!token) throw new Error(`verify_pin failed: ${JSON.stringify(rows[0]?.r)}`);
+  if (opts.teamId) {
+    await db.query(`select select_participant_team($1, $2, $3)`, [token, ids.tournament, opts.teamId]);
+  }
+  return token;
+}
+
+/** 期限切れトークンを1つ作る（直接 insert） */
+export async function mintExpiredToken(db: Db, teamId?: string): Promise<string> {
+  const token = `expired-${Math.random().toString(36).slice(2, 14)}`;
+  await db.query(
+    `insert into participant_sessions (tournament_id, team_id, token_hash, expires_at)
+     values ($1, $2, app.token_hash($3), now() - interval '1 hour')`,
+    [ids.tournament, teamId ?? null, token],
+  );
+  return token;
 }
