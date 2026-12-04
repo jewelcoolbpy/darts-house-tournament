@@ -35,7 +35,7 @@ export async function migrationFiles(): Promise<string[]> {
 export async function createDb(options: { seed?: boolean } = {}): Promise<Db> {
   const pg = await PGlite.create();
 
-  const bootstrap = await readFile(join(supabaseDir, 'tests', 'bootstrap.sql'), 'utf8');
+  const bootstrap = await readFile(join(supabaseDir, 'pglite', 'bootstrap.sql'), 'utf8');
   await pg.exec(bootstrap);
 
   for (const name of await migrationFiles()) {

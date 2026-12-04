@@ -9,19 +9,19 @@
 
 ## 高速層（PGlite）
 
-`helpers.ts` が `bootstrap.sql` → `supabase/migrations/*.sql`（ファイル名順）→ 任意で `seed.sql` を適用した PostgreSQL を1テストごとに作る。
+`helpers.ts` が `../pglite/bootstrap.sql` → `supabase/migrations/*.sql`（ファイル名順）→ 任意で `seed.sql` を適用した PostgreSQL を1テストごとに作る。
 マイグレーションが素の PostgreSQL に通ること自体が検証のひとつになっている。
 
 ### 本物の Supabase との差（ここで検証できないこと）
 
-`bootstrap.sql` は Supabase に最初からあるものを最小限だけ再現したスタブ。次は**この層では確認できない**。
+`../pglite/bootstrap.sql` は Supabase に最初からあるものを最小限だけ再現したスタブ。次は**この層では確認できない**。
 
 - **PostgREST の公開範囲**：`anon` が実際に HTTP 経由で何を読めるか。`auto_expose_new_tables` の効果も含む
 - **本物の `realtime.send`**：ここでは「配信内容を記録するだけ」のスタブ。実際に配信されるか、Realtime Authorization が通るかは未検証
 - **Supabase の既定権限**：本物のプロジェクトが初期状態で持つロール設定・既定権限
 - **PostgreSQL のバージョン差**：PGlite は PostgreSQL 19、Supabase は 15/17 系
 - **pg_cron の登録**：`purge_expired_private_notes` のスケジュール登録（PGlite では拡張が無いため NOTICE を出してスキップする）
-- **pgcrypto**：PGlite では使えない。そのためマイグレーションは pgcrypto に依存させていない
+- **pgcrypto**：`@electric-sql/pglite/contrib/pgcrypto` で PGlite でも使える（ステップCで PIN系をこの層でもテストする）。本番 Supabase にも標準で入っている
 
 したがって、ここが緑でも**本番で動く保証にはならない**。Docker のある環境（CI の `database` ジョブ）で本番相当層を通すこと。
 
