@@ -10,7 +10,7 @@ export type BoardId = string;
 
 export type MatchFormat =
   | { type: 'first_to'; legs: number } // 例: 2LEG先取
-  | { type: 'fixed'; legs: number; allowDraw: boolean }; // 例: 全3LEG実施
+  | { type: 'fixed'; legs: number }; // 例: 全3LEG実施（legs は必ず奇数＝引き分けなし）
 
 export type MatchStatus =
   | 'pending'
@@ -303,6 +303,46 @@ export interface NextMatchOptions {
   readonly now: number;
   /** 連戦回避の分数（0 で無効。設計書 9.4） */
   readonly restMinutes: number;
+}
+
+// ---------------------------------------------------------------- 進行表（タイムテーブル）
+
+export interface TimetableMatch {
+  readonly id: string;
+  readonly teamA: TeamId;
+  readonly teamB: TeamId;
+  /** 決勝は null */
+  readonly groupId: GroupId | null;
+}
+
+export interface TimetableBoard {
+  readonly id: BoardId;
+  /** グループ専用ボードの担当グループ。null は共用（設計書 9.3） */
+  readonly groupIds: readonly GroupId[] | null;
+}
+
+export interface BuildTimetableOptions {
+  /** 開始時刻（epoch ミリ秒） */
+  readonly startAt: number;
+  /** 1試合の目安（分） */
+  readonly minutesPerMatch: number;
+}
+
+export interface TimetableSlot {
+  readonly matchId: string;
+  /** 1 始まりの巡 */
+  readonly round: number;
+  readonly boardId: BoardId;
+  /** 予定開始時刻（epoch ミリ秒） */
+  readonly plannedStartAt: number;
+}
+
+export interface Timetable {
+  readonly slots: readonly TimetableSlot[];
+  /** 巡の数 */
+  readonly rounds: number;
+  /** 終了見込み時刻（epoch ミリ秒） */
+  readonly endAt: number;
 }
 
 // ---------------------------------------------------------------- スコア検証

@@ -4,8 +4,7 @@ import type { MatchFormat } from '../types';
 import { validateScore } from './validateScore';
 
 const firstTo2: MatchFormat = { type: 'first_to', legs: 2 };
-const fixed4NoDraw: MatchFormat = { type: 'fixed', legs: 4, allowDraw: false };
-const fixed4Draw: MatchFormat = { type: 'fixed', legs: 4, allowDraw: true };
+const fixed3: MatchFormat = { type: 'fixed', legs: 3 }; // 固定は必ず奇数（引き分けなし）
 
 describe('validateScore（設計書 10.5 / F-503）', () => {
   describe('2LEG先取', () => {
@@ -36,25 +35,33 @@ describe('validateScore（設計書 10.5 / F-503）', () => {
     });
   });
 
-  describe('固定4LEG', () => {
-    it('2-2 は allowDraw=false なら不可', () => {
-      const result = validateScore(fixed4NoDraw, 2, 2);
-      expect(result.ok).toBe(false);
-      expect(result.ok === false && result.code).toBe('draw_not_allowed');
+  describe('固定3LEG（引き分けは存在しない）', () => {
+    it('2-1 は可（合計が固定LEG数）', () => {
+      expect(validateScore(fixed3, 2, 1).ok).toBe(true);
     });
 
-    it('2-2 は allowDraw=true なら可', () => {
-      expect(validateScore(fixed4Draw, 2, 2).ok).toBe(true);
+    it('3-0 は可（合計3のストレート勝ち）', () => {
+      expect(validateScore(fixed3, 3, 0).ok).toBe(true);
     });
 
-    it('3-1 は可（合計が固定LEG数）', () => {
-      expect(validateScore(fixed4NoDraw, 3, 1).ok).toBe(true);
-    });
-
-    it('3-0 は不可（合計が固定LEG数と違う）', () => {
-      const result = validateScore(fixed4NoDraw, 3, 0);
+    it('3-1 は不可（合計が固定LEG数と違う）', () => {
+      const result = validateScore(fixed3, 3, 1);
       expect(result.ok).toBe(false);
       expect(result.ok === false && result.code).toBe('total_mismatch');
+    });
+
+    it('1-1 は不可（合計が固定LEG数と違う）', () => {
+      const result = validateScore(fixed3, 1, 1);
+      expect(result.ok).toBe(false);
+      expect(result.ok === false && result.code).toBe('total_mismatch');
+    });
+
+    it('引き分けのスコアは常に不可（偶数固定でも）', () => {
+      // 型上は固定は奇数だが、万一の偶数固定でも引き分けは不可
+      const even: MatchFormat = { type: 'fixed', legs: 4 };
+      const result = validateScore(even, 2, 2);
+      expect(result.ok).toBe(false);
+      expect(result.ok === false && result.code).toBe('draw_not_allowed');
     });
   });
 

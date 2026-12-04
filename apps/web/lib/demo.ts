@@ -1,15 +1,16 @@
 /**
  * デモ版のサンプルデータ（NEXT_PUBLIC_DEMO=1・DB接続なし）。
  *
- * 対戦カード・ラウンド編成・順位・ブラケットは packages/domain の関数で生成する
- * （SQLやDBを使わず、本物のアルゴリズムでサンプルを作る）。結果は決定的な脚本で上書きする。
- * 12チーム・2組×6・各4試合（×が各行1つ）＋ 上位2チームの決勝トーナメント。
+ * 対戦カード・ラウンド編成・順位・ブラケット・進行表は packages/domain の純粋関数で生成する。
+ * 28チーム・4組・各4試合・4台。予選進行中（一部試合中）＋ 決勝まで終わったサンプル大会。
+ * 引き分けは存在しない（2LEG先取）。ロビン表は ○勝ち／×負け／塗りつぶし＝対戦なし。
  */
 import {
   assignGroups,
   buildBracket,
   buildPairs,
   buildRounds,
+  buildTimetable,
   computeStandings,
   createRng,
   DEFAULT_TIEBREAKERS,
@@ -21,21 +22,16 @@ import {
   type TeamId,
 } from '@darts/domain';
 
-export type DemoMatchStatus =
-  | 'pending'
-  | 'called'
-  | 'in_progress'
-  | 'completed'
-  | 'walkover';
+export type MatchState = 'pending' | 'called' | 'in_progress' | 'completed' | 'walkover';
 
-export interface DemoTeam {
+export interface Team {
   id: TeamId;
   entryNo: number;
   name: string;
   groupName: string;
 }
 
-export interface DemoMatch {
+export interface Match {
   id: string;
   seqNo: number;
   phase: 'group' | 'knockout';
@@ -43,61 +39,84 @@ export interface DemoMatch {
   roundLabel: string;
   teamAId: TeamId | null;
   teamBId: TeamId | null;
-  teamAName: string;
-  teamBName: string;
+  teamA: string;
+  teamB: string;
   legsA: number | null;
   legsB: number | null;
   winnerTeamId: TeamId | null;
-  status: DemoMatchStatus;
+  state: MatchState;
   boardName: string | null;
+  /** 進行表の巡と予定開始時刻 */
+  round: number | null;
+  plannedAt: string | null;
 }
 
-export interface DemoGroup {
+export interface Group {
   name: string;
   teamIds: TeamId[];
   standings: StandingRow[];
-  /** 席i×席j に対戦があるか（×判定用）。ある場合は試合ID */
-  cell: (a: TeamId, b: TeamId) => DemoMatch | null;
+  cell: (rowTeam: TeamId, colTeam: TeamId) => Match | null;
 }
 
-export interface DemoSnapshot {
+export interface Board {
+  id: string;
+  name: string;
+  current: Match | null;
+  elapsedMin: number | null;
+}
+
+export interface Snapshot {
   tournamentName: string;
   statusLabel: string;
   notice: string;
   slug: string;
   updatedAt: string;
-  boards: { name: string; current: DemoMatch | null }[];
-  teams: DemoTeam[];
+  playedCount: number;
+  totalCount: number;
+  boards: Board[];
+  teams: Team[];
   teamName: (id: TeamId | null) => string;
-  groups: DemoGroup[];
-  matches: DemoMatch[];
-  bracket: DemoMatch[];
+  groups: Group[];
+  matches: Match[];
+  bracket: Match[];
+  timetableRounds: number;
+  endAt: string;
   myTeamId: TeamId;
+  legsToWin: number;
 }
 
 const PAIR_NAMES = [
-  '山田/佐藤', '鈴木/高橋', '田中/伊藤', '渡辺/中村', '小林/加藤', '吉田/山本',
-  '松本/井上', '木村/林', '清水/斎藤', '山口/森', '阿部/池田', '橋本/石川',
+  '山田 / 佐藤', '鈴木 / 高橋', '田中 / 伊藤', '渡辺 / 中村', '小林 / 加藤', '吉田 / 山本', '松本 / 井上',
+  '木村 / 林', '清水 / 斎藤', '山口 / 森', '阿部 / 池田', '橋本 / 石川', '前田 / 藤田', '岡田 / 後藤',
+  '長谷川 / 村上', '近藤 / 石井', '坂本 / 遠藤', '青木 / 藤井', '西村 / 福田', '太田 / 三浦', '藤原 / 岡本',
+  '松田 / 中島', '中野 / 原田', '小川 / 竹内', '金子 / 和田', '中山 / 石田', '上田 / 森田', '原 / 柴田',
 ];
 
-const RED_TARGET = 2; // 2LEG先取
+const TARGET = 2; // 2LEG先取（引き分けなし）
+const SEED = 20261206;
 
+function fmtTime(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getUTCHours().toString().padStart(2, '0');
+  const m = d.getUTCMinutes().toString().padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+/** 2LEG先取の決定的スコア（引き分けなし） */
 function pickScore(rng: () => number): [number, number] {
   const close = rng() < 0.45;
   const homeWins = rng() < 0.5;
   const loser = close ? 1 : 0;
-  return homeWins ? [RED_TARGET, loser] : [loser, RED_TARGET];
+  return homeWins ? [TARGET, loser] : [loser, TARGET];
 }
 
-let snapshot: DemoSnapshot | null = null;
+let cached: Snapshot | null = null;
 
-export function getDemoSnapshot(): DemoSnapshot {
-  if (snapshot) return snapshot;
+export function getSnapshot(): Snapshot {
+  if (cached) return cached;
 
-  const SEED = 20261204;
   const rng = createRng(SEED);
-
-  const teams: DemoTeam[] = PAIR_NAMES.map((name, i) => ({
+  const teams: Team[] = PAIR_NAMES.map((name, i) => ({
     id: `team-${i + 1}`,
     entryNo: i + 1,
     name,
@@ -108,7 +127,7 @@ export function getDemoSnapshot(): DemoSnapshot {
 
   const assignments = assignGroups(
     teams.map((t) => ({ id: t.id, entryNo: t.entryNo })),
-    { groupCount: 2, capacity: 6, distribution: 'even', assignMethod: 'entry_order' },
+    { groupCount: 4, capacity: 7, distribution: 'even', assignMethod: 'entry_order' },
     rng,
   );
 
@@ -127,176 +146,206 @@ export function getDemoSnapshot(): DemoSnapshot {
     return { name, teamIds: [...a.teamIds], rounds: buildRounds(a.teamIds.length, pairs) };
   });
 
-  // 設計書 9.2：各組の第1ラウンドを A→B の順、次に第2ラウンド…で通し番号を振る
+  // 設計書 9.2：各組の第1ラウンドを A→B→C→D、次に第2ラウンド…で通し番号
   const maxRounds = Math.max(...builds.map((b) => b.rounds.length));
-  const matches: DemoMatch[] = [];
+  const matches: Match[] = [];
   let seq = 0;
   for (let r = 0; r < maxRounds; r++) {
     for (const b of builds) {
       for (const [sa, sb] of b.rounds[r] ?? []) {
-        const teamAId = b.teamIds[sa]!;
-        const teamBId = b.teamIds[sb]!;
+        const teamAId = b.teamIds[sa];
+        const teamBId = b.teamIds[sb];
+        if (teamAId === undefined || teamBId === undefined) continue;
         seq += 1;
         matches.push({
-          id: `m-${b.name}-${seq}`,
+          id: `m-${seq}`,
           seqNo: seq,
           phase: 'group',
           groupName: b.name,
-          roundLabel: `第${r + 1}ラウンド`,
+          roundLabel: `第${r + 1}巡`,
           teamAId,
           teamBId,
-          teamAName: teamName(teamAId),
-          teamBName: teamName(teamBId),
+          teamA: teamName(teamAId),
+          teamB: teamName(teamBId),
           legsA: null,
           legsB: null,
           winnerTeamId: null,
-          status: 'pending',
+          state: 'pending',
           boardName: null,
+          round: null,
+          plannedAt: null,
         });
       }
     }
   }
 
-  // 結果の脚本：大半を完了、1件を試合中、1件を呼出中、残りは待機
-  const groupMatches = matches.filter((m) => m.phase === 'group');
-  const playCount = Math.round(groupMatches.length * 0.72);
-  groupMatches.forEach((m, i) => {
-    if (i < playCount) {
-      const [a, bb] = pickScore(rng);
-      m.legsA = a;
-      m.legsB = bb;
-      m.winnerTeamId = a > bb ? m.teamAId : m.teamBId;
-      m.status = 'completed';
+  // 進行表（4台・19:30開始・12分）
+  const tt = buildTimetable(
+    matches.map((m) => ({ id: m.id, teamA: m.teamAId ?? '', teamB: m.teamBId ?? '', groupId: m.groupName })),
+    [1, 2, 3, 4].map((n) => ({ id: `board-${n}`, groupIds: null })),
+    { startAt: Date.UTC(2026, 11, 6, 19, 30), minutesPerMatch: 12 },
+  );
+  const boardName = new Map([['board-1', '1番台'], ['board-2', '2番台'], ['board-3', '3番台'], ['board-4', '4番台']]);
+  const slotByMatch = new Map(tt.slots.map((s) => [s.matchId, s]));
+  for (const m of matches) {
+    const slot = slotByMatch.get(m.id);
+    if (slot) {
+      m.round = slot.round;
+      m.plannedAt = fmtTime(slot.plannedStartAt);
+      m.roundLabel = `第${slot.round}巡`;
+      m.boardName = boardName.get(slot.boardId) ?? null;
     }
-  });
-  // 状態を見せるための上書き
-  const firstPending = groupMatches.find((m) => m.status === 'pending');
-  if (firstPending) {
-    firstPending.status = 'in_progress';
-    firstPending.boardName = '1番台';
   }
-  const secondPending = groupMatches.filter((m) => m.status === 'pending')[0];
-  if (secondPending) {
-    secondPending.status = 'called';
-    secondPending.boardName = '2番台';
-  }
+  // 進行順（巡→台）に並べ替え
+  matches.sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || (a.boardName ?? '').localeCompare(b.boardName ?? ''));
+  matches.forEach((m, i) => (m.seqNo = i + 1));
 
-  // 順位（確定済み試合から計算）
+  // 結果の脚本：序盤の巡を消化、現在の巡を試合中/呼出中、以降は待機
+  const liveRound = 6;
+  for (const m of matches) {
+    if (m.round === null) continue;
+    if (m.round < liveRound) {
+      const [a, b] = pickScore(rng);
+      m.legsA = a;
+      m.legsB = b;
+      m.winnerTeamId = a > b ? m.teamAId : m.teamBId;
+      m.state = 'completed';
+    } else if (m.round === liveRound) {
+      // 一部を試合中、一部を呼出中
+      m.state = rng() < 0.5 ? 'in_progress' : 'called';
+    }
+  }
+  const played = matches.filter((m) => m.state === 'completed').length;
+
+  // 順位（確定済みから計算）
   const resultsFor = (ids: TeamId[]): MatchResult[] =>
-    groupMatches
+    matches
       .filter((m) => m.teamAId && m.teamBId && ids.includes(m.teamAId) && ids.includes(m.teamBId))
       .map((m) => ({
-        teamA: m.teamAId!,
-        teamB: m.teamBId!,
+        teamA: m.teamAId ?? '',
+        teamB: m.teamBId ?? '',
         legsA: m.legsA,
         legsB: m.legsB,
-        status: m.status === 'completed' ? ('completed' as const) : ('pending' as const),
+        status: m.state === 'completed' ? ('completed' as const) : ('pending' as const),
       }));
 
-  const groups: DemoGroup[] = builds.map((b) => {
-    const standings = computeStandings(
-      b.teamIds,
-      resultsFor(b.teamIds),
-      toCriteria(DEFAULT_TIEBREAKERS),
-      [],
-    );
-    const cell = (a: TeamId, c: TeamId): DemoMatch | null =>
-      groupMatches.find(
+  const groups: Group[] = builds.map((b) => {
+    const standings = computeStandings(b.teamIds, resultsFor(b.teamIds), toCriteria(DEFAULT_TIEBREAKERS), []);
+    const cell = (rowTeam: TeamId, colTeam: TeamId): Match | null =>
+      matches.find(
         (m) =>
-          (m.teamAId === a && m.teamBId === c) || (m.teamAId === c && m.teamBId === a),
+          (m.teamAId === rowTeam && m.teamBId === colTeam) ||
+          (m.teamAId === colTeam && m.teamBId === rowTeam),
       ) ?? null;
     return { name: b.name, teamIds: b.teamIds, standings, cell };
   });
 
-  // 決勝トーナメント（上位2＝4チーム）
-  const groupStandings: GroupStanding[] = groups.map((g) => ({
-    groupId: `grp-${g.name}`,
-    name: g.name,
-    rows: g.standings,
-  }));
-  const seeding = seedBracket(
-    groupStandings,
-    { advancePerGroup: 2, wildcards: 0, seeding: 'standard' },
-    createRng(SEED),
-  );
+  // 決勝トーナメントは「予選を全部消化した想定」の順位から作る（途中の同順位でシードが失敗しないように）。
+  // 同順位は決定的に解消して各組の順位を一意にする（デモ用のサンプル）。
+  const fullResultsFor = (ids: TeamId[]): MatchResult[] => {
+    const rng2 = createRng(SEED + 999);
+    return matches
+      .filter((m) => m.teamAId && m.teamBId && ids.includes(m.teamAId) && ids.includes(m.teamBId))
+      .map((m) => {
+        const [a, b] = pickScore(rng2);
+        return { teamA: m.teamAId ?? '', teamB: m.teamBId ?? '', legsA: a, legsB: b, status: 'completed' as const };
+      });
+  };
+  const entryNoById = new Map(teams.map((t) => [t.id, t.entryNo]));
+  const groupStandings: GroupStanding[] = builds.map((b) => {
+    const rows = computeStandings(b.teamIds, fullResultsFor(b.teamIds), toCriteria(DEFAULT_TIEBREAKERS), []);
+    const distinct = [...rows]
+      .sort(
+        (x, y) =>
+          x.rank - y.rank ||
+          y.legsWon - x.legsWon ||
+          x.legsLost - y.legsLost ||
+          (entryNoById.get(x.teamId) ?? 0) - (entryNoById.get(y.teamId) ?? 0),
+      )
+      .map((r, i) => ({ ...r, rank: i + 1, tied: false }));
+    return { groupId: `grp-${b.name}`, name: b.name, rows: distinct };
+  });
+  const seeding = seedBracket(groupStandings, { advancePerGroup: 2, wildcards: 0, seeding: 'standard' }, createRng(SEED));
   const bracketRaw = buildBracket(seeding, { thirdPlace: true });
-
-  // 表示用に変換。準決勝の片方だけ完了させ、勝者を決勝へ置く
   const slotTeam = new Map<string, TeamId | null>();
   for (const m of bracketRaw) {
     slotTeam.set(`${m.key}:a`, m.teamA);
     slotTeam.set(`${m.key}:b`, m.teamB);
   }
-  const bracket: DemoMatch[] = [];
-  const roundLabel = (kind: string): string =>
-    kind === 'final' ? '決勝' : kind === 'third_place' ? '3位決定戦' : kind === 'semi_final' ? '準決勝' : '1回戦';
-
-  // 準決勝1を完了にして勝者を決勝スロットへ
-  const semis = bracketRaw.filter((m) => m.round.kind === 'semi_final');
-  const semi1 = semis[0];
-  let semi1Winner: TeamId | null = null;
-  if (semi1) {
-    semi1Winner = semi1.teamA;
-    if (semi1Winner && semi1.nextMatchKey && semi1.nextSlot) {
-      slotTeam.set(`${semi1.nextMatchKey}:${semi1.nextSlot}`, semi1Winner);
+  // 1回戦の最初の2試合だけ結果、1つ試合中
+  const firstRound = bracketRaw.filter((m) => m.roundNo === 1);
+  firstRound.forEach((m, i) => {
+    if (i < 2 && m.teamA && m.teamB && m.nextMatchKey && m.nextSlot) {
+      slotTeam.set(`${m.nextMatchKey}:${m.nextSlot}`, m.teamA);
     }
-  }
-
-  bracketRaw.forEach((m, i) => {
-    seq += 1;
+  });
+  const roundLabelKo = (kind: string): string =>
+    kind === 'final' ? '決勝' : kind === 'third_place' ? '3位決定戦' : kind === 'semi_final' ? '準決勝' : kind === 'quarter_final' ? '準々決勝' : '1回戦';
+  const bracket: Match[] = bracketRaw.map((m, i) => {
     const a = slotTeam.get(`${m.key}:a`) ?? null;
-    const bb = slotTeam.get(`${m.key}:b`) ?? null;
-    let status: DemoMatchStatus = 'pending';
+    const b = slotTeam.get(`${m.key}:b`) ?? null;
+    let state: MatchState = 'pending';
     let legsA: number | null = null;
     let legsB: number | null = null;
     let winner: TeamId | null = null;
     let board: string | null = null;
-    if (m.key === semi1?.key) {
-      status = 'completed';
+    if (m.roundNo === 1 && i < 2) {
+      state = 'completed';
       legsA = 2;
       legsB = 1;
-      winner = semi1Winner;
-    } else if (m.round.kind === 'semi_final') {
-      status = 'in_progress';
+      winner = a;
+    } else if (m.roundNo === 1 && i === 2) {
+      state = 'in_progress';
       board = '1番台';
     }
-    bracket.push({
+    return {
       id: `ko-${m.key}`,
-      seqNo: seq,
-      phase: 'knockout',
+      seqNo: seq + i + 1,
+      phase: 'knockout' as const,
       groupName: null,
-      roundLabel: roundLabel(m.round.kind),
+      roundLabel: roundLabelKo(m.round.kind),
       teamAId: a,
-      teamBId: bb,
-      teamAName: teamName(a),
-      teamBName: teamName(bb),
+      teamBId: b,
+      teamA: teamName(a),
+      teamB: teamName(b),
       legsA,
       legsB,
       winnerTeamId: winner,
-      status,
+      state,
       boardName: board,
-    });
-    void i;
+      round: null,
+      plannedAt: null,
+    };
   });
 
-  const boards = [
-    { name: '1番台', current: groupMatches.find((m) => m.status === 'in_progress') ?? null },
-    { name: '2番台', current: null as DemoMatch | null },
-  ];
+  const boards: Board[] = [1, 2, 3, 4].map((n) => {
+    const name = `${n}番台`;
+    const current = matches.find((m) => m.state === 'in_progress' && m.boardName === name) ?? null;
+    return { id: `board-${n}`, name, current, elapsedMin: current ? 6 + n : null };
+  });
 
-  snapshot = {
+  // 自分のチーム（現在の巡に出ているチームにする）
+  const myMatch = matches.find((m) => m.state === 'called' || m.state === 'in_progress');
+  const myTeamId = myMatch?.teamAId ?? groups[0]?.teamIds[0] ?? 'team-1';
+
+  cached = {
     tournamentName: '12月 ハウストーナメント',
     statusLabel: '予選進行中',
     notice: '2番台の調整中です。呼ばれたチームは1番台へお願いします。',
     slug: 'demo',
     updatedAt: '20:31:05',
+    playedCount: played,
+    totalCount: matches.length,
     boards,
     teams,
     teamName,
     groups,
     matches,
     bracket,
-    myTeamId: groups[0]?.teamIds[2] ?? 'team-1',
+    timetableRounds: tt.rounds,
+    endAt: fmtTime(tt.endAt),
+    myTeamId,
+    legsToWin: TARGET,
   };
-  return snapshot;
+  return cached;
 }

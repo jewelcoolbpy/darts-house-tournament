@@ -53,8 +53,8 @@
 | ステージ | stage | 予選（round\_robin）または決勝（single\_elimination） |
 | ロビン / 予選グループ | group | 予選の組。A組・B組…と命名 |
 | フルロビン | full round robin | グループ内の全チームと1回ずつ対戦する方式 |
-| 部分ロビン | partial round robin | 1チームあたりの試合数がグループ内対戦相手数より少ない方式。対戦しない組み合わせがロビン表の「×」になる |
-| ×（バッテン） | excluded pair | 部分ロビンで対戦しない組み合わせ。ロビン表の対角線（自分自身）とは区別して表示する |
+| 部分ロビン | partial round robin | 1チームあたりの試合数がグループ内対戦相手数より少ない方式。対戦しない組み合わせはロビン表で塗りつぶす（記号は置かない） |
+| 対戦なし（塗りつぶし） | excluded pair | 部分ロビンで対戦しない組み合わせ。マスを塗りつぶす（記号なし）。対角線（自分自身）は斜線で区別する。なお○＝勝ち・×＝負けなので、対戦なしに×は使わない |
 | 試合 | match | 2チームの対戦。LEG数で勝敗を決める |
 | LEG | leg | 1ゲーム（501やクリケットなど）。試合は複数LEGで構成される |
 | 試合形式 | match format | 「2LEG先取（Best of 3）」または「固定LEG数（例：全3LEG実施）」 |
@@ -198,7 +198,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | F-501 | 試合開始 | Must | 呼び出された試合で参加者またはスタッフが「試合開始」を押すと「進行中」になり色が変わる。設定で「呼び出し＝進行中」にもできる |
 | F-502 | スコア入力 | Must | 各チームのLEG数を大きな数字ボタンで選択（例：2LEG先取なら 2-0 / 2-1 / 1-2 / 0-2 のプリセットボタン）。確認ポップアップ「相手チームと確認をしてください。結果を提出しますか？」（10.5節） |
-| F-503 | 入力バリデーション | Must | 先取形式：勝者がちょうど先取数、敗者は先取数未満。固定形式：合計＝固定LEG数。引き分けは固定形式で偶数LEGかつ設定で許可した場合のみ |
+| F-503 | 入力バリデーション | Must | 先取形式：勝者がちょうど先取数、敗者は先取数未満。固定形式：合計＝固定LEG数（固定LEG数は必ず奇数なので必ず勝敗が付く）。引き分けは存在しない |
 | F-504 | 同時入力の競合防止 | Must | 両チームが同時に入力しても先着1件のみ確定。後の入力者には「すでに入力済み：2-1」と表示 |
 | F-505 | 確定後の自動処理 | Must | 順位再計算、次の試合の呼び出し候補更新、トーナメントでは勝者を次の枠へ自動配置 |
 | F-506 | LEG詳細入力 | Could | LEGごとの勝者・スタッツ（80%・PPD・MPR）入力。タイブレークのスタッツ項目に使える |
@@ -219,7 +219,7 @@ flowchart TD
 
 ## 6. ロビン試合割当（バッテン）アルゴリズム
 
-管理者が「ロビン数」「各ロビンの人数上限」「1チームあたり試合数」を選ぶと、各グループの対戦カードが自動で決まり、対戦しない組み合わせにロビン表の×が入る。7チームで4試合なら、各行に×が2つ入る（7−1−4＝2）。
+管理者が「ロビン数」「各ロビンの人数上限」「1チームあたり試合数」を選ぶと、各グループの対戦カードが自動で決まり、対戦しない組み合わせはロビン表で塗りつぶす（記号は置かない）。7チームで4試合なら、各行に塗りつぶしが2つ入る（7−1−4＝2）。結果が付いたマスは○（勝ち）／×（負け）で示す。
 
 ### 6.1 設定値と入力チェック
 
@@ -318,11 +318,10 @@ export function buildPairs(n: number, k: number, rng: Rng): Pair[] {
 | 試合数 | played | 確定済み試合数 |
 | 勝数 | wins | 勝った試合数 |
 | 負数 | losses | 負けた試合数 |
-| 引分 | draws | 固定LEG形式で引き分けを許可した場合のみ |
 | 勝ちLEG数 | legsWon | 全試合で取ったLEGの合計 |
 | 負けLEG数 | legsLost | 全試合で取られたLEGの合計 |
 | LEG差 | legDiff | legsWon − legsLost |
-| 勝率 | winRate | (wins + 0.5 × draws) ÷ played。played=0 なら 0 |
+| 勝率 | winRate | wins ÷ played。played=0 なら 0 |
 | LEG取得率 | legRate | legsWon ÷ (legsWon + legsLost) |
 | 残り試合 | remaining | 予定試合数 − played |
 
@@ -345,7 +344,7 @@ export function buildPairs(n: number, k: number, rng: Rng): Pair[] {
 
 ### 7.3 直接対決の判定
 
-- **2チームが並んだ場合**：その2チームの試合があり、勝敗が付いていれば勝者が上。対戦していない（×）か引き分けなら、この項目では決まらず次の項目へ進む
+- **2チームが並んだ場合**：その2チームの試合があれば勝者が上（引き分けは存在しない）。対戦していない（対戦なし）なら、この項目では決まらず次の項目へ進む
 - **3チーム以上が並んだ場合**：並んだチーム同士の試合だけで「ミニリーグ」を作り、ミニリーグ内の勝数 → ミニリーグ内のLEG差の順で比べる
   - 一部のチームだけが抜け出した場合、残ったチーム同士で直接対決をもう一度やり直す（再帰）。例：3チーム中1チームが抜け出し2チームが残る → その2チームの直接対決を見る
   - 部分ロビンで並んだチーム同士に未対戦（×）の組がある場合、ミニリーグは不完全になる。既定では不完全なミニリーグは使わず次の項目へ進む（設定で「不完全でもミニリーグの勝率で比べる」に変更可）
@@ -473,6 +472,21 @@ export function meetingRound(p: number, q: number): number {
 
 各グループの第1ラウンドを A組→B組→C組… の順に並べ、次に第2ラウンドを同様に並べる。こうして付けた番号が「第◯試合」として表示される進行順になる。決勝トーナメントは確定時に1回戦の上の山から順に番号を続けて振る。
 
+### 9.2b 台数の指定と進行表（タイムテーブル）の自動作成
+
+大会作成ウィザードの最初の方で「回す台数」（1〜16台）、「1試合の目安（分）」、「開始時刻」を入力する。組み合わせ確定時に、台数に合わせて進行表（巡＝ラウンド、台＝ボード、予定開始時刻）を自動で作る。決勝トーナメントも同じ台数で進行表を作る。
+
+進行表のルール:
+- 1巡＝最大で台数分の試合。同じチームが同じ巡に2試合入らない
+- 同じチームが2巡続けて試合をしないように並べる（無理な場合は連続回数を最小にする）
+- グループ専用台（9.3）の設定があれば、その台にはそのグループの試合だけを入れる
+- 各試合に「巡」「台」「予定開始時刻」を持たせ、巡の数と終了見込み時刻（開始時刻＋巡数×目安分）を表示する
+- 確定前は、台数や目安時間を変えるとその場で作り直してプレビューに反映する
+
+当日は進行表の順番を基本にしつつ、9.4 のルールで空いた台に次の試合を呼ぶ。遅れが出たら予定開始時刻を実績に合わせて自動更新する。
+
+進行表の生成は `packages/domain` の純粋関数 `buildTimetable(matches, boards, options)` で行う（乱数は引数の Rng）。戻り値は各試合に `{ round, boardId, plannedStartAt }` を割り当てた配列と、巡数・終了見込み。
+
 ### 9.3 ボード割当モード
 
 | モード | 内容 | 向いている大会 |
@@ -515,7 +529,7 @@ export function meetingRound(p: number, q: number): number {
 
 ### 10.1 共通UIルール
 
-- ダークテーマを既定（店内で眩しくない）。ライトテーマ切替あり
+- ダークとライトの両テーマを用意し、端末の設定（prefers-color-scheme）で自動切替（手動スイッチは付けない）。暗い店内ではダークが自動で選ばれる。`<meta name="theme-color">` もテーマごとに設定
 - タップ領域は最小48×48px。結果入力の確定ボタンは高さ56px以上・画面下部固定
 - 本文16px以上、スコア・順位は20px以上の太字
 - 状態は色＋文字ラベルの両方で示す（9.5節）。色覚多様性に配慮し、勝敗は色に加えて「勝」「負」の文字も出す
@@ -550,15 +564,15 @@ export function meetingRound(p: number, q: number): number {
 ### 10.3 ロビン表（P-03）の表示仕様
 
 - 行・列ともにチーム名（列見出しは「1」「2」…の番号、行見出しは「1 山田/佐藤」のように番号＋名前）。スマホ幅に収まらない場合は1列目を固定して横スクロール
-- セルの表示：
-  - 対角線（自分自身）：斜線の網掛け
-  - ×（対戦なし）：大きな「×」、薄いグレー背景
-  - 未消化：空欄。セルに通し番号「#12」を小さく表示
-  - 呼出中・試合中：9.5節の色で塗り、「試合中」ラベル
-  - 終了：行チームから見たスコア「2-1」と「勝」「負」。勝ちは緑系、負けは赤系の文字色
-- セルをタップすると試合詳細（ボード、開始時刻、入力者、入力ボタン）をボトムシートで表示
-- 自チームの行と列をハイライト
-- 表の下に順位表：順位 / チーム / 試 / 勝 / 負 / 勝L / 負L / L差 / 残。進出圏内（上位M）は左端に色帯。未確定は「暫定」バッジ、同率は「3位タイ」、決定要因（直接対決など）を小さく表示
+- セルは2段表示：上段に記号、下段に行チームから見た LEG 数を「3 - 2」の形（ハイフンの前後に半角スペース、tabular-nums）
+  - 対角線（自分自身）：斜線
+  - 対戦なし：塗りつぶし（`--bg-subtle`、記号・数字なし）。「×」は負けの意味なので使わない
+  - 終了：上段に ○（勝ち）／×（負け）、下段にスコア。勝敗は色でなく文字で示す（勝ち＝太字）
+  - 未消化：上段に試合番号「#19」。自分の次の試合はアクセントの枠で強調
+  - 呼出中・試合中：9.5節の状態で示し、文字ラベルを併記
+- セルをタップすると試合詳細（ボード、開始時刻、入力ボタン）をボトムシートで表示
+- 自チームの行と列はアクセント背景（`--accent-bg`）で薄く示す
+- 表の下に順位表：順位 / チーム / 勝 / 負 / 勝L / 負L / 残。進出圏内（上位M）は「決勝」の文字ラベル（左端の色帯は使わない）。未確定は「暫定」、同率は「3位タイ」、決定要因（勝ちLEG数で上位など）を小さく添える
 
 ### 10.4 トーナメント表（P-05）の表示仕様
 
@@ -683,6 +697,7 @@ darts-house-tournament/
 │        ├─ bracket/seedBracket.ts
 │        ├─ bracket/buildBracket.ts
 │        ├─ scheduling/nextMatch.ts
+        ├─ scheduling/buildTimetable.ts
 │        └─ matchFormat/validateScore.ts
 ├─ apps/
 │  └─ web/
@@ -808,7 +823,7 @@ create table stages (
   tournament_id uuid not null references tournaments on delete cascade,
   kind text not null check (kind in ('round_robin','single_elimination')),
   seq smallint not null,
-  match_format jsonb not null,                   -- {"type":"first_to","legs":2} / {"type":"fixed","legs":3,"allowDraw":false}
+  match_format jsonb not null,                   -- {"type":"first_to","legs":2} / {"type":"fixed","legs":3}（固定は奇数LEG）
   config jsonb not null,                         -- 12.4
   status text not null default 'pending' check (status in ('pending','active','finalized')),
   finalized_at timestamptz,
@@ -955,8 +970,8 @@ PINのレート制限は二段で受け止める：端末別（`pin_attempts`、
 ```ts
 // packages/domain/src/types.ts（抜粋）
 export type MatchFormat =
-  | { type: 'first_to'; legs: number }                       // 例: 2LEG先取
-  | { type: 'fixed'; legs: number; allowDraw: boolean };      // 例: 全3LEG実施
+  | { type: 'first_to'; legs: number }           // 例: 2LEG先取（legs は先取数）
+  | { type: 'fixed'; legs: number };             // 例: 全3LEG実施（legs は必ず奇数＝引き分けなし）
 
 export type CriterionKey =
   'wins' | 'losses' | 'legsWon' | 'legsLost' | 'headToHead' | 'legDiff' | 'winRate' | 'legRate' | 'stats';
@@ -1160,7 +1175,7 @@ pnpm dev / pnpm build（静的書き出し）/ pnpm test / pnpm test:e2e / pnpm 
 | フェーズ | 内容 | 主な機能ID | 完了条件 |
 | --- | --- | --- | --- |
 | 0. 土台 | モノレポ作成、Next.js（静的書き出し）・Tailwind・shadcn/ui・Vitest・Playwright・Supabase CLI の導入、CLAUDE.md | — | pnpm dev で空ページ表示、pnpm build で静的書き出し、pnpm test が通る、CI（lint・typecheck・test）が緑 |
-| 1. ドメイン | assignGroups, buildPairs, buildRounds, computeStandings, seedBracket, buildBracket, nextMatch, validateScore | 6〜9章 | 15.3節のテストが全て通る。カバレッジ90%以上 |
+| 1. ドメイン | assignGroups, buildPairs, buildRounds, computeStandings, seedBracket, buildBracket, nextMatch, buildTimetable, validateScore | 6〜9章 | 15.3節のテストが全て通る。カバレッジ90%以上 |
 | 2. DB | 12章のマイグレーション、RLS、公開ビュー、RPC（SECURITY DEFINER・呼び出し元確認）、verify_pin／参加者トークン、Broadcastトリガー、seed.sql | — | supabase db reset で構築できる。anon で元テーブルに書き込めず、RPCの権限確認（スタッフ所属・参加者トークン・PINレート制限）が効くことをSQLテストで確認。呼べないはずの立場（anon／別店舗スタッフ／トークンなし／期限切れ／他チームのトークン）からの全RPC呼び出しが拒否されることを pgTAP で網羅確認。Docker CI（supabase start → db reset → pgTAP）が GitHub Actions 上で緑 |
 | 2b. 公開基盤 | GitHub Pages への公開（GitHub Actions でビルド）、basePath・公開URL・anon key の設定1か所化、サンプルデータで動くデモ版 | — | Pages の公開URLで P-01〜P-07 がデモ表示できる（DB接続なし・NEXT_PUBLIC_DEMO=1）。全ページ noindex |
 | 3. 管理（準備） | スタッフログイン（supabase-js）、大会作成ウィザード、エントリー管理（方法②）、組み合わせ作成・公開、QR/PIN画面。スタッフ用RPCの実装 | F-101〜110, F-204〜206, F-301〜306, F-807 | 28チームを4組・各4試合で作成し、×入りロビン表が公開できる。非所属スタッフは操作できない |
@@ -1197,10 +1212,13 @@ pnpm dev / pnpm build（静的書き出し）/ pnpm test / pnpm test:e2e / pnpm 
 | seedBracket | 3組×上位2（6チーム） | 8枠・BYE2。BYEは1位シード上位2チーム |
 | seedBracket | 5組×上位2＋WC2（12チーム） | 16枠・BYE4。同組が1回戦で当たらない |
 | buildBracket | 勝者の自動配置、3位決定戦への敗者配置 | 正しい next 枠 |
+| buildTimetable | 28チーム・4組・各4試合・4台 | 14巡。同じ巡に同じチームがいない。2巡連続の試合がいない（可能なケース）。全試合が漏れなく入る |
+| buildTimetable | 1台のみ | 全試合が1台に順に並ぶ（巡＝試合数） |
 | nextMatch | 両チームの一方が試合中 | その試合を飛ばして次の候補 |
 | nextMatch | グループ専用ボード | 担当グループの試合のみ |
 | validateScore | 2LEG先取で 2-1 / 2-2 / 3-0 / 1-0 | 可 / 不可 / 不可 / 不可 |
-| validateScore | 固定4LEGで 2-2（allowDraw=false / true） | 不可 / 可 |
+| validateScore | 固定3LEGで 2-1 / 3-0 / 3-1 / 1-1 | 可 / 可 / 不可（合計≠3）/ 不可（合計≠3） |
+| validateScore | 固定LEG数が偶数（引き分けが起こり得る） | 設定不可（固定は奇数のみ） |
 
 ### 15.4 E2Eシナリオ（Playwright、スマホ幅375px）
 

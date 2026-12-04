@@ -1,38 +1,45 @@
 import type { Metadata, Viewport } from 'next';
+import { Geist, IBM_Plex_Sans_JP } from 'next/font/google';
 
 import { messages } from '@/lib/messages';
 import { SUPABASE_URL } from '@/lib/site.config';
 
 import './globals.css';
 
+// 欧文・数字は Geist（可変）、日本語は IBM Plex Sans JP。next/font が自己ホストするので外部接続は不要
+const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
+const plex = IBM_Plex_Sans_JP({
+  weight: ['400', '500', '600'],
+  subsets: ['latin'],
+  variable: '--font-plex',
+  display: 'swap',
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: messages.app.name,
   description: messages.app.description,
-  // 公開URLは検索エンジンに載せない（設計書 14「公開URL」）
   robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  // ユーザーの拡大操作を妨げない（設計書 14「アクセシビリティ」）
   maximumScale: 5,
-  themeColor: '#14110f',
+  // テーマごとの theme-color（指示書4-2 の5）
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fcfcfc' },
+    { media: '(prefers-color-scheme: dark)', color: '#111111' },
+  ],
 };
 
-/**
- * Content-Security-Policy（設計書 11.2 / 14）。
- * GitHub Pages はレスポンスヘッダーを設定できないので meta で指定する。
- * script は自サイトのみ、接続先は自分の Supabase プロジェクト（https・wss）のみに限定。
- * 参加者トークンを localStorage に置くため、XSS を入れないことが前提防御になる。
- */
 function buildCsp(): string {
   const supabaseHttp = SUPABASE_URL || '';
   const supabaseWss = SUPABASE_URL ? SUPABASE_URL.replace(/^https:/, 'wss:') : '';
   const connect = ["'self'", supabaseHttp, supabaseWss].filter(Boolean).join(' ');
+  // next/font はフォントを自己ホストするため font-src は 'self' で足りる
   return [
     "default-src 'self'",
-    // Next.js の初期化インラインスクリプト用に 'unsafe-inline' を許容（静的書き出し時に必要）
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
@@ -44,16 +51,14 @@ function buildCsp(): string {
   ].join('; ');
 }
 
-export default function RootLayout({
-  children,
-}: Readonly<{ children: React.ReactNode }>) {
-  // ダークテーマを既定とする（設計書 10.1）
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // テーマは prefers-color-scheme で自動切替（手動スイッチなし）。dark クラスは付けない
   return (
-    <html lang="ja" className="dark">
+    <html lang="ja" className={`${geist.variable} ${plex.variable}`}>
       <head>
         <meta httpEquiv="Content-Security-Policy" content={buildCsp()} />
       </head>
-      <body className="bg-background text-foreground min-h-dvh antialiased">{children}</body>
+      <body>{children}</body>
     </html>
   );
 }

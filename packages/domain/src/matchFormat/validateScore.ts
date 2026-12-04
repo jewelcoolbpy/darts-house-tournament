@@ -34,10 +34,11 @@ export function validateScore(
     return OK;
   }
 
+  // 固定形式：合計が固定LEG数（固定LEGは必ず奇数なので勝敗が必ず付く）。引き分けは存在しない
   if (legsA + legsB !== format.legs) {
     return { ok: false, code: 'total_mismatch' };
   }
-  if (legsA === legsB && !format.allowDraw) {
+  if (legsA === legsB) {
     return { ok: false, code: 'draw_not_allowed' };
   }
   return OK;

@@ -1,14 +1,13 @@
-import { AppHeader, DemoBanner } from '@/components/darts/app-header';
-import { BottomNav } from '@/components/darts/bottom-nav';
-import { getDemoSnapshot } from '@/lib/demo';
+import { AppHeader, BottomNav, DemoBanner } from '@/components/ui/app-shell';
+import { getSnapshot } from '@/lib/demo';
 
 export default function ParticipantLayout({ children }: { children: React.ReactNode }) {
-  const snap = getDemoSnapshot();
+  const snap = getSnapshot();
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh bg-canvas">
       <DemoBanner />
       <AppHeader updatedAt={snap.updatedAt} />
-      <main className="mx-auto max-w-[480px] px-4 pt-4 pb-24">{children}</main>
+      <main className="mx-auto max-w-[560px] px-4 pt-5 pb-28">{children}</main>
       <BottomNav />
     </div>
   );

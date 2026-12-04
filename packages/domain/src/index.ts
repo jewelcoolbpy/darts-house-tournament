@@ -16,4 +16,5 @@ export { computeStandings } from './standings/computeStandings';
 export { seedBracket, meetingRound, standardBracketOrder } from './bracket/seedBracket';
 export { buildBracket, type BuildBracketOptions } from './bracket/buildBracket';
 export { nextMatch } from './scheduling/nextMatch';
+export { buildTimetable } from './scheduling/buildTimetable';
 export { validateScore } from './matchFormat/validateScore';

@@ -2,119 +2,166 @@
 
 import { useState } from 'react';
 
+import { Segmented } from '@/components/ui/segmented';
+import { cx } from '@/lib/cx';
 import { t } from '@/lib/messages';
-import { getDemoSnapshot } from '@/lib/demo';
+import { getSnapshot, type Match } from '@/lib/demo';
 
 export default function GroupsPage() {
-  const snap = getDemoSnapshot();
+  const snap = getSnapshot();
   const [active, setActive] = useState(snap.groups[0]?.name ?? 'A');
   const group = snap.groups.find((g) => g.name === active) ?? snap.groups[0];
   if (!group) return null;
-
   const seats = group.teamIds;
+  const myId = snap.myTeamId;
+  const advanceCount = 2;
 
   return (
-    <div className="flex flex-col gap-5">
-      <h1 className="text-xl font-bold">{t.groups.heading}</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="text-[20px] font-semibold text-fg">{t.groups.title}</h1>
 
-      <div className="flex gap-2" role="tablist" aria-label="グループ">
-        {snap.groups.map((g) => (
-          <button
-            key={g.name}
-            role="tab"
-            aria-selected={g.name === active}
-            onClick={() => setActive(g.name)}
-            className="min-h-[var(--tap-min)] flex-1 rounded-lg px-3 font-bold"
-            style={{
-              backgroundColor: g.name === active ? 'var(--darts-red)' : 'var(--card)',
-              color: g.name === active ? '#fff6f0' : 'var(--muted-foreground)',
-            }}
-          >
-            {g.name}組
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="グループ"
+        value={active}
+        onChange={setActive}
+        options={snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` }))}
+      />
 
-      {/* ロビン表：対戦なしは × （設計書 10.3） */}
-      <section className="-mx-4 overflow-x-auto px-4">
-        <table className="tnum w-full border-separate border-spacing-0 text-center text-sm">
+      {/* ロビン表：2段セル（上=記号、下=スコア）。塗りつぶし=対戦なし、斜線=自分 */}
+      <section className="-mx-4 overflow-x-auto px-4" tabIndex={0} role="group" aria-label="ロビン表（横スクロール）">
+        <table className="w-full border-collapse text-center">
           <thead>
             <tr>
-              <th className="bg-background sticky left-0 z-10 p-1" />
+              <th className="sticky left-0 z-10 bg-canvas p-0" />
               {seats.map((_, i) => (
-                <th key={i} className="text-muted-foreground p-1 font-semibold">
+                <th key={i} className="tnum p-1 text-[11px] font-medium text-muted">
                   {i + 1}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {seats.map((rowId, r) => (
-              <tr key={rowId}>
-                <th className="bg-background sticky left-0 z-10 max-w-[84px] truncate p-1 text-right text-xs font-medium">
-                  {r + 1}. {snap.teamName(rowId)}
-                </th>
-                {seats.map((colId, c) => {
-                  if (r === c) return <td key={c} className="bg-muted/40 p-1 text-muted-foreground">＼</td>;
-                  const m = group.cell(rowId, colId);
-                  if (!m) return <td key={c} className="p-1 text-muted-foreground" title={t.groups.cross}>×</td>;
-                  if (m.status === 'completed') {
-                    const win = m.winnerTeamId === rowId;
-                    const a = m.teamAId === rowId ? m.legsA : m.legsB;
-                    const b = m.teamAId === rowId ? m.legsB : m.legsA;
-                    return (
-                      <td key={c} className="p-1 font-bold" style={{ color: win ? 'var(--st-completed)' : 'var(--muted-foreground)' }}>
-                        {a}-{b}
-                      </td>
-                    );
-                  }
-                  const dot = m.status === 'in_progress' ? 'var(--st-progress)' : m.status === 'called' ? 'var(--st-called)' : 'var(--st-pending)';
-                  return (
-                    <td key={c} className="p-1">
-                      <span className="inline-block size-2 rounded-full" style={{ backgroundColor: dot }} aria-label={m.status} />
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+            {seats.map((rowId, r) => {
+              const mineRow = rowId === myId;
+              return (
+                <tr key={rowId}>
+                  <th
+                    scope="row"
+                    className={cx(
+                      'sticky left-0 z-10 max-w-[96px] border-y border-line-subtle bg-canvas py-1 pr-2 text-right',
+                      mineRow && 'bg-[var(--accent-bg)]',
+                    )}
+                  >
+                    <span className="tnum mr-1 text-[11px] text-muted">{r + 1}</span>
+                    <span className="clip inline-block max-w-[72px] align-middle text-[12px] text-fg">
+                      {snap.teamName(rowId)}
+                    </span>
+                  </th>
+                  {seats.map((colId, c) => (
+                    <Cell
+                      key={c}
+                      self={r === c}
+                      match={r === c ? null : group.cell(rowId, colId)}
+                      rowId={rowId}
+                      highlight={rowId === myId || colId === myId}
+                    />
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </section>
 
-      {/* 順位表（設計書 F-404） */}
+      {/* 順位表 */}
       <section>
-        <h2 className="text-muted-foreground mb-2 text-sm font-semibold">{t.groups.standings}</h2>
-        <div className="border-border overflow-hidden rounded-xl border">
-          <table className="tnum w-full text-sm">
-            <thead className="bg-muted/40 text-muted-foreground text-xs">
-              <tr>
-                <th className="p-2 text-left">順位</th>
-                <th className="p-2 text-left">チーム</th>
-                <th className="p-2">勝</th>
-                <th className="p-2">負</th>
-                <th className="p-2">LEG</th>
+        <h2 className="mb-2 text-[13px] font-medium text-muted">{t.groups.standings}</h2>
+        <table className="w-full border-y border-line-subtle text-[15px]">
+          <thead>
+            <tr className="text-[11px] text-muted">
+              <th className="py-1.5 pr-2 text-left font-medium">順位</th>
+              <th className="py-1.5 text-left font-medium">チーム</th>
+              <th className="tnum py-1.5 text-right font-medium">勝</th>
+              <th className="tnum py-1.5 text-right font-medium">負</th>
+              <th className="tnum py-1.5 text-right font-medium">勝L</th>
+              <th className="tnum py-1.5 text-right font-medium">負L</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line-subtle">
+            {group.standings.map((row, i) => (
+              <tr key={row.teamId} className={row.teamId === myId ? 'bg-[var(--accent-bg)]' : undefined}>
+                <td className="tnum py-2 pr-2 font-semibold text-fg">
+                  {row.rank}
+                  {i < advanceCount && <span className="ml-1 text-[11px] font-medium text-accent-text">{t.groups.advance}</span>}
+                  {row.tied && <span className="ml-1 text-[11px] text-muted">タイ</span>}
+                </td>
+                <td className="clip max-w-[128px] py-2 text-fg">{snap.teamName(row.teamId)}</td>
+                <td className="tnum py-2 text-right font-semibold text-fg">{row.wins}</td>
+                <td className="tnum py-2 text-right text-muted">{row.losses}</td>
+                <td className="tnum py-2 text-right text-muted">{row.legsWon}</td>
+                <td className="tnum py-2 text-right text-muted">{row.legsLost}</td>
               </tr>
-            </thead>
-            <tbody>
-              {group.standings.map((row) => (
-                <tr key={row.teamId} className="border-border border-t">
-                  <td className="p-2 font-bold">
-                    {row.rank}
-                    {row.tied && <span className="text-muted-foreground text-xs">タイ</span>}
-                  </td>
-                  <td className="max-w-[120px] truncate p-2">{snap.teamName(row.teamId)}</td>
-                  <td className="p-2 text-center font-semibold" style={{ color: 'var(--st-completed)' }}>{row.wins}</td>
-                  <td className="p-2 text-center text-muted-foreground">{row.losses}</td>
-                  <td className="p-2 text-center">
-                    <span className="text-muted-foreground">{row.legsWon}-{row.legsLost}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-muted-foreground mt-2 text-xs">暫定順位（未消化の試合があります）</p>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-[12px] text-muted">{t.groups.provisional}（未消化の試合があります）</p>
       </section>
     </div>
+  );
+}
+
+function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match | null; rowId: string; highlight: boolean }) {
+  const base = 'border border-line-subtle p-0 align-middle';
+  const size = 'h-11 w-10 min-w-10';
+  if (self) {
+    return (
+      <td className={cx(base, size)} aria-label="自分">
+        <span
+          className="block h-full w-full"
+          style={{
+            backgroundImage:
+              'linear-gradient(to top left, transparent calc(50% - 0.5px), var(--border) 50%, transparent calc(50% + 0.5px))',
+          }}
+          aria-hidden
+        />
+      </td>
+    );
+  }
+  if (!match) {
+    // 対戦なし＝塗りつぶし（記号なし）。×は使わない
+    return <td className={cx(base, size, 'bg-surface')} aria-label={t.groups.excluded} />;
+  }
+  const hl = highlight ? 'bg-[var(--accent-bg)]' : '';
+  if (match.state === 'completed') {
+    const win = match.winnerTeamId === rowId;
+    const a = match.teamAId === rowId ? match.legsA : match.legsB;
+    const b = match.teamAId === rowId ? match.legsB : match.legsA;
+    return (
+      <td className={cx(base, size, hl)}>
+        <span className={cx('block text-[15px] leading-tight', win ? 'font-semibold text-fg' : 'text-muted')}>
+          {win ? '○' : '×'}
+        </span>
+        <span className="tnum block text-[12px] leading-tight text-muted">
+          {a} - {b}
+        </span>
+      </td>
+    );
+  }
+  if (match.state === 'in_progress' || match.state === 'called') {
+    return (
+      <td className={cx(base, size, hl)}>
+        <span
+          className={cx('mx-auto block size-1.5 rounded-full', match.state === 'in_progress' && 'animate-live')}
+          style={{ backgroundColor: match.state === 'in_progress' ? 'var(--live-solid)' : 'var(--accent-solid)' }}
+          aria-label={t.state[match.state]}
+        />
+      </td>
+    );
+  }
+  // 未消化：試合番号
+  return (
+    <td className={cx(base, size, hl)}>
+      <span className="tnum block text-[11px] text-muted">#{match.seqNo}</span>
+    </td>
   );
 }
