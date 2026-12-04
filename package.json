@@ -1,0 +1,40 @@
+{
+  "name": "darts-house-tournament",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @darts/web dev",
+    "build": "pnpm --filter @darts/web build",
+    "start": "pnpm --filter @darts/web start",
+    "test": "pnpm -r --sequential test",
+    "test:coverage": "pnpm --filter @darts/domain test:coverage",
+    "test:e2e": "pnpm --filter @darts/web test:e2e",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --sequential typecheck && tsc --noEmit -p supabase/tests/tsconfig.json",
+    "db:reset": "supabase db reset",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "lint:fix": "eslint . --fix",
+    "test:db": "vitest run --config vitest.db.config.mts",
+    "test:db:watch": "vitest --config vitest.db.config.mts",
+    "db:seed:gen": "vite-node supabase/seed/generate.ts"
+  },
+  "devDependencies": {
+    "@darts/domain": "workspace:*",
+    "@electric-sql/pglite": "0.6.1",
+    "@eslint/js": "9.39.5",
+    "@types/node": "26.6.11",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "globals": "17.14.0",
+    "supabase": "3.4.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vite-node": "6.0.0",
+    "vitest": "5.1.2"
+  }
+}
