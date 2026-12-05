@@ -79,3 +79,13 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* P-05 トーナメント表：広い画面では 560px の列から中央そろえで広げる（左右対称表示の幅確保） */
+.bk-bleed { position: relative; width: 100%; }
+@media (min-width: 1024px) {
+  .bk-bleed {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(1120px, calc(100vw - 48px));
+  }
+}

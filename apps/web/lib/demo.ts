@@ -16,6 +16,8 @@ import {
   DEFAULT_TIEBREAKERS,
   seedBracket,
   toCriteria,
+  type BracketMatch,
+  type BracketSeeding,
   type GroupStanding,
   type MatchResult,
   type StandingRow,
@@ -51,6 +53,23 @@ export interface Match {
   plannedAt: string | null;
 }
 
+/** トーナメント表の1試合。Match に構造情報とシード表記を足したもの。 */
+export interface BracketNode extends Match {
+  /** ドメインの key（r1p0 / third） */
+  bracketKey: string;
+  roundNo: number;
+  posInRound: number;
+  nextMatchKey: string | null;
+  nextSlot: 'a' | 'b' | null;
+  isThirdPlace: boolean;
+  isBye: boolean;
+  /** 勝者が次へ進んだか（線をアクセントにするか） */
+  decided: boolean;
+  /** 各スロットのシード表記（A1 / B2 など）。空きスロットは null */
+  seedA: string | null;
+  seedB: string | null;
+}
+
 export interface Group {
   name: string;
   teamIds: TeamId[];
@@ -78,7 +97,9 @@ export interface Snapshot {
   teamName: (id: TeamId | null) => string;
   groups: Group[];
   matches: Match[];
-  bracket: Match[];
+  bracket: BracketNode[];
+  bracket16: BracketNode[];
+  seedLabel: (id: TeamId | null) => string;
   timetableRounds: number;
   endAt: string;
   myTeamId: TeamId;
@@ -111,6 +132,122 @@ function pickScore(rng: () => number): [number, number] {
 }
 
 let cached: Snapshot | null = null;
+
+interface SlotResult {
+  readonly result?: readonly [number, number];
+  readonly inProgress?: string;
+}
+interface MaterializeOpts {
+  readonly scenario: Record<string, SlotResult>;
+  readonly seqBase: number;
+  readonly teamName: (id: TeamId | null) => string;
+  readonly seedLabelById: Map<TeamId, string>;
+}
+
+function roundLabelKo(kind: string): string {
+  return kind === 'final'
+    ? '決勝'
+    : kind === 'third_place'
+      ? '3位決定戦'
+      : kind === 'semi_final'
+        ? '準決勝'
+        : kind === 'quarter_final'
+          ? '準々決勝'
+          : '1回戦';
+}
+
+function advance(
+  m: BracketMatch,
+  winner: TeamId | null,
+  loser: TeamId | null,
+  slot: Map<string, TeamId | null>,
+): void {
+  if (winner && m.nextMatchKey && m.nextSlot) slot.set(`${m.nextMatchKey}:${m.nextSlot}`, winner);
+  if (loser && m.loserNextMatchKey && m.loserNextSlot) {
+    slot.set(`${m.loserNextMatchKey}:${m.loserNextSlot}`, loser);
+  }
+}
+
+/** ドメインの BracketMatch にシナリオ（結果・試合中）を当てて表示用の BracketNode を作る。 */
+function materializeBracket(raw: readonly BracketMatch[], opts: MaterializeOpts): BracketNode[] {
+  const { scenario, seqBase, teamName, seedLabelById } = opts;
+  const slot = new Map<string, TeamId | null>();
+  for (const m of raw) {
+    slot.set(`${m.key}:a`, m.teamA);
+    slot.set(`${m.key}:b`, m.teamB);
+  }
+  const decided = new Map<string, { legsA: number | null; legsB: number | null; winner: TeamId | null }>();
+  const rounds = [...new Set(raw.map((m) => m.roundNo))].sort((a, b) => a - b);
+  for (const round of rounds) {
+    for (const m of raw.filter((x) => x.roundNo === round)) {
+      const a = slot.get(`${m.key}:a`) ?? null;
+      const b = slot.get(`${m.key}:b`) ?? null;
+      // BYE（buildBracket が walkover 済み）：勝者はすでに次へ入っている
+      if (m.status === 'walkover' && m.winnerTeamId) {
+        decided.set(m.key, { legsA: null, legsB: null, winner: m.winnerTeamId });
+        continue;
+      }
+      const sc = scenario[m.key];
+      if (sc?.result) {
+        const [la, lb] = sc.result;
+        const winner = la >= lb ? a : b;
+        const loser = la >= lb ? b : a;
+        decided.set(m.key, { legsA: la, legsB: lb, winner });
+        advance(m, winner, loser, slot);
+      }
+    }
+  }
+  return raw.map((m, i) => {
+    const a = slot.get(`${m.key}:a`) ?? null;
+    const b = slot.get(`${m.key}:b`) ?? null;
+    const d = decided.get(m.key);
+    const sc = scenario[m.key];
+    let state: MatchState = 'pending';
+    let board: string | null = null;
+    if (d && m.status === 'walkover') state = 'walkover';
+    else if (d) state = 'completed';
+    else if (sc?.inProgress) {
+      state = 'in_progress';
+      board = sc.inProgress;
+    }
+    return {
+      id: `ko-${m.key}`,
+      seqNo: seqBase + i + 1,
+      phase: 'knockout',
+      groupName: null,
+      roundLabel: roundLabelKo(m.round.kind),
+      teamAId: a,
+      teamBId: b,
+      teamA: teamName(a),
+      teamB: teamName(b),
+      legsA: d ? d.legsA : null,
+      legsB: d ? d.legsB : null,
+      winnerTeamId: d ? d.winner : null,
+      state,
+      boardName: board,
+      round: null,
+      plannedAt: null,
+      bracketKey: m.key,
+      roundNo: m.roundNo,
+      posInRound: m.posInRound,
+      nextMatchKey: m.nextMatchKey,
+      nextSlot: m.nextSlot,
+      isThirdPlace: m.isThirdPlace,
+      isBye: m.isBye,
+      decided: !!d && d.winner !== null,
+      seedA: a ? (seedLabelById.get(a) ?? null) : null,
+      seedB: b ? (seedLabelById.get(b) ?? null) : null,
+    };
+  });
+}
+
+function sample16Seeding(): BracketSeeding {
+  const slots: (TeamId | null)[] = [];
+  for (let i = 0; i < 16; i++) slots.push(`s${i}`);
+  slots[1] = null; // r1p0 の相手＝BYE
+  slots[3] = null; // r1p1 の相手＝BYE
+  return { size: 16, slots, seeds: [], byeTeamIds: [] };
+}
 
 export function getSnapshot(): Snapshot {
   if (cached) return cached;
@@ -267,55 +404,43 @@ export function getSnapshot(): Snapshot {
   });
   const seeding = seedBracket(groupStandings, { advancePerGroup: 2, wildcards: 0, seeding: 'standard' }, createRng(SEED));
   const bracketRaw = buildBracket(seeding, { thirdPlace: true });
-  const slotTeam = new Map<string, TeamId | null>();
-  for (const m of bracketRaw) {
-    slotTeam.set(`${m.key}:a`, m.teamA);
-    slotTeam.set(`${m.key}:b`, m.teamB);
+
+  // シード表記（A1 / B2 …）：各組の順位から。進出するのは各組1・2位。
+  const seedLabelById = new Map<TeamId, string>();
+  for (const gs of groupStandings) {
+    for (const row of gs.rows) {
+      if (row.rank <= 2) seedLabelById.set(row.teamId, `${gs.name}${row.rank}`);
+    }
   }
-  // 1回戦の最初の2試合だけ結果、1つ試合中
-  const firstRound = bracketRaw.filter((m) => m.roundNo === 1);
-  firstRound.forEach((m, i) => {
-    if (i < 2 && m.teamA && m.teamB && m.nextMatchKey && m.nextSlot) {
-      slotTeam.set(`${m.nextMatchKey}:${m.nextSlot}`, m.teamA);
-    }
+  const seedLabel = (id: TeamId | null): string => (id ? (seedLabelById.get(id) ?? '') : '');
+
+  // 本大会（8枠）：QF 全て終了、準決勝1 終了、準決勝2 試合中、決勝＋3決は待ち
+  const bracket = materializeBracket(bracketRaw, {
+    scenario: {
+      r1p0: { result: [2, 0] }, r1p1: { result: [2, 1] },
+      r1p2: { result: [2, 1] }, r1p3: { result: [2, 0] },
+      r2p0: { result: [2, 1] },
+      r2p1: { inProgress: '2番台' },
+    },
+    seqBase: seq,
+    teamName,
+    seedLabelById,
   });
-  const roundLabelKo = (kind: string): string =>
-    kind === 'final' ? '決勝' : kind === 'third_place' ? '3位決定戦' : kind === 'semi_final' ? '準決勝' : kind === 'quarter_final' ? '準々決勝' : '1回戦';
-  const bracket: Match[] = bracketRaw.map((m, i) => {
-    const a = slotTeam.get(`${m.key}:a`) ?? null;
-    const b = slotTeam.get(`${m.key}:b`) ?? null;
-    let state: MatchState = 'pending';
-    let legsA: number | null = null;
-    let legsB: number | null = null;
-    let winner: TeamId | null = null;
-    let board: string | null = null;
-    if (m.roundNo === 1 && i < 2) {
-      state = 'completed';
-      legsA = 2;
-      legsB = 1;
-      winner = a;
-    } else if (m.roundNo === 1 && i === 2) {
-      state = 'in_progress';
-      board = '1番台';
-    }
-    return {
-      id: `ko-${m.key}`,
-      seqNo: seq + i + 1,
-      phase: 'knockout' as const,
-      groupName: null,
-      roundLabel: roundLabelKo(m.round.kind),
-      teamAId: a,
-      teamBId: b,
-      teamA: teamName(a),
-      teamB: teamName(b),
-      legsA,
-      legsB,
-      winnerTeamId: winner,
-      state,
-      boardName: board,
-      round: null,
-      plannedAt: null,
-    };
+
+  // サンプル（16枠・BYE 2）：BYE の表示と未確定の勝ち上がりを確認するための別大会
+  const sample16 = buildBracket(sample16Seeding(), { thirdPlace: true });
+  const seed16 = new Map<TeamId, string>();
+  for (let i = 0; i < 16; i++) seed16.set(`s${i}`, `${i + 1}`);
+  const bracket16 = materializeBracket(sample16, {
+    scenario: {
+      r1p2: { result: [2, 1] }, r1p3: { result: [2, 0] },
+      r1p4: { result: [2, 1] }, r1p5: { result: [2, 1] },
+      r1p6: { result: [2, 0] }, r1p7: { result: [2, 1] },
+      r2p0: { inProgress: '3番台' },
+    },
+    seqBase: seq + 100,
+    teamName: (id) => (id ? `シード${seed16.get(id) ?? ''}` : '勝者待ち'),
+    seedLabelById: seed16,
   });
 
   const boards: Board[] = [1, 2, 3, 4].map((n) => {
@@ -324,9 +449,10 @@ export function getSnapshot(): Snapshot {
     return { id: `board-${n}`, name, current, elapsedMin: current ? 6 + n : null };
   });
 
-  // 自分のチーム（現在の巡に出ているチームにする）
+  // 自分のチーム：トーナメント表の強調を見せたいので、進行中の決勝トーナメントに出ているチームにする
+  const myBracketMatch = bracket.find((m) => m.state === 'in_progress' && m.teamAId);
   const myMatch = matches.find((m) => m.state === 'called' || m.state === 'in_progress');
-  const myTeamId = myMatch?.teamAId ?? groups[0]?.teamIds[0] ?? 'team-1';
+  const myTeamId = myBracketMatch?.teamAId ?? myMatch?.teamAId ?? groups[0]?.teamIds[0] ?? 'team-1';
 
   cached = {
     tournamentName: '12月 ハウストーナメント',
@@ -342,6 +468,8 @@ export function getSnapshot(): Snapshot {
     groups,
     matches,
     bracket,
+    bracket16,
+    seedLabel,
     timetableRounds: tt.rounds,
     endAt: fmtTime(tt.endAt),
     myTeamId,

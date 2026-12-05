@@ -277,6 +277,74 @@ export interface BracketMatch {
   readonly winnerTeamId: TeamId | null;
 }
 
+// ---------------------------------------------------------------- トーナメント表のレイアウト
+
+/** レイアウト計算の入力（構造だけ。表示文字は UI 側） */
+export interface BracketLayoutMatch {
+  readonly key: string;
+  readonly roundNo: number;
+  readonly posInRound: number;
+  readonly nextMatchKey: string | null;
+  readonly nextSlot: 'a' | 'b' | null;
+  readonly isThirdPlace: boolean;
+  /** 勝者が次の枠へ進んだ（この枠から出る勝ち上がり線をアクセントにするか） */
+  readonly decided: boolean;
+}
+
+export type BracketOrientation = 'horizontal' | 'symmetric';
+
+export interface BracketLayoutOptions {
+  readonly orientation: BracketOrientation;
+  readonly boxW: number;
+  readonly boxH: number;
+  /** 列（ラウンド）の間隔 */
+  readonly colGap: number;
+  /** 枠の縦の間隔 */
+  readonly rowGap: number;
+}
+
+export type BracketSide = 'left' | 'right' | 'center';
+
+export interface BracketBox {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly roundNo: number;
+  readonly side: BracketSide;
+}
+
+export interface BracketPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface BracketLine {
+  readonly fromKey: string;
+  readonly toKey: string;
+  /** 折れ線の頂点（枠の中央から次の枠の中央へ） */
+  readonly points: readonly BracketPoint[];
+  /** 勝ち上がりの線か（true=アクセント2px / false=1px） */
+  readonly accent: boolean;
+}
+
+export interface BracketRoundColumn {
+  readonly roundNo: number;
+  readonly x: number;
+  readonly centerX: number;
+}
+
+export interface BracketLayout {
+  readonly boxes: readonly BracketBox[];
+  readonly lines: readonly BracketLine[];
+  /** 「優勝」の枠（決勝の右／中央下） */
+  readonly champion: BracketBox | null;
+  readonly roundColumns: readonly BracketRoundColumn[];
+  readonly width: number;
+  readonly height: number;
+}
+
 // ---------------------------------------------------------------- 進行
 
 export interface ScheduledMatch {
