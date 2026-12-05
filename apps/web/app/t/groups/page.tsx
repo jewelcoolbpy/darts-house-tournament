@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { Segmented } from '@/components/ui/segmented';
+import { Select } from '@/components/ui/select';
 import { cx } from '@/lib/cx';
 import { t } from '@/lib/messages';
 import { type Match } from '@/lib/demo';
@@ -10,7 +10,10 @@ import { useSnapshot } from '@/lib/use-snapshot';
 
 export default function GroupsPage() {
   const snap = useSnapshot();
-  const [active, setActive] = useState(snap.groups[0]?.name ?? 'A');
+  // 初期値は自分の所属ロビン。未確定なら最初のロビン（A14）
+  const [active, setActive] = useState(
+    snap.groups.find((g) => g.teamIds.includes(snap.myTeamId))?.name ?? snap.groups[0]?.name ?? 'A',
+  );
   const group = snap.groups.find((g) => g.name === active) ?? snap.groups[0];
   if (!group) return null;
   const seats = group.teamIds;
@@ -22,11 +25,12 @@ export default function GroupsPage() {
     <div className="flex flex-col gap-6">
       <h1 className="text-[20px] font-semibold text-fg">{t.groups.title}</h1>
 
-      <Segmented
-        label="グループ"
+      <Select
+        label="ロビンを選択"
         value={active}
         onChange={setActive}
         options={snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` }))}
+        className="max-w-[200px]"
       />
 
       {/* 星取表：2段セル（上=記号、下=スコア）。斜線=試合が当たらない。右端に 勝・負・勝LEG・負LEG・順位 */}

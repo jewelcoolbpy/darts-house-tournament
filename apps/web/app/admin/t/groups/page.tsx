@@ -66,9 +66,9 @@ export default function GroupsSetupPage() {
 
       {/* チーム編成 */}
       <section className="grid gap-3 border-y border-line-subtle py-5">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col items-stretch gap-2">
           <span className="text-[15px] text-fg">{t.admin.groups.teamType}</span>
-          <div className="w-[260px]">
+          <div className="w-full">
             <Segmented
               label={t.admin.groups.teamType}
               value={teamType}
@@ -137,9 +137,9 @@ function GroupCard({ g, onSize, onMode }: { g: GroupSetting; onSize: (v: number)
 
       <div className="mt-3 grid gap-3">
         <Stepper label={t.admin.groups.size} value={g.size} min={2} max={8} onChange={onSize} suffix={t.admin.groups.sizeUnit} />
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col items-stretch gap-2">
           <span className="text-[15px] text-fg">{t.admin.groups.mode}</span>
-          <div className="w-[220px]">
+          <div className="w-full">
             <Segmented
               label={t.admin.groups.mode}
               value={g.mode}

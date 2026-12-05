@@ -17,7 +17,7 @@ export const t = {
   demoBanner: 'デモ版：サンプルデータです',
   updatedAt: '最終更新',
   conn: { live: 'リアルタイム接続中', reconnecting: '再接続中' },
-  nav: { live: '進行', groups: 'ロビン', matches: '試合', bracket: 'トーナメント', me: 'マイ' },
+  nav: { live: '進行', groups: 'ロビン', matches: '試合', bracket: '決勝', me: 'マイ' },
   state: {
     pending: '待機',
     next: '次',

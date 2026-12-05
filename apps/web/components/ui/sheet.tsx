@@ -29,7 +29,8 @@ export function Sheet({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/55"
+      className="fixed inset-0 z-40 flex items-end justify-center"
+      style={{ backgroundColor: 'rgba(16, 42, 46, 0.38)' }}
       onClick={() => dismissable && onClose()}
     >
       <div
@@ -38,7 +39,7 @@ export function Sheet({
         aria-labelledby={labelledBy}
         onClick={(e) => e.stopPropagation()}
         className={cx(
-          'w-full max-w-[560px] rounded-t-[var(--radius-md)] border-t border-line bg-surface',
+          'w-full max-w-[560px] rounded-t-[var(--radius-sheet)] bg-surface',
           'px-5 pt-4 pb-[calc(20px+env(safe-area-inset-bottom))]',
         )}
         style={{ boxShadow: 'var(--shadow-overlay)', animation: 'sheet-in var(--dur-sheet) var(--ease-enter)' }}

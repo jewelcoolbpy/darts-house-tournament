@@ -1,17 +1,18 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, IBM_Plex_Sans_JP } from 'next/font/google';
+import { Manrope, Noto_Sans_JP } from 'next/font/google';
 
 import { messages } from '@/lib/messages';
 import { SUPABASE_URL } from '@/lib/site.config';
 
 import './globals.css';
 
-// 欧文・数字は Geist（可変）、日本語は IBM Plex Sans JP。next/font が自己ホストするので外部接続は不要
-const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
-const plex = IBM_Plex_Sans_JP({
-  weight: ['400', '500', '600'],
+// 欧文・数字は Manrope（柔らかく現代的）、日本語は Noto Sans JP。
+// next/font が自己ホストするので外部接続は不要（CSP font-src 'self' で足りる）
+const manrope = Manrope({ weight: ['400', '500', '600', '700'], subsets: ['latin'], variable: '--font-latin', display: 'swap' });
+const notoJp = Noto_Sans_JP({
+  weight: ['400', '500', '700'],
   subsets: ['latin'],
-  variable: '--font-plex',
+  variable: '--font-jp',
   display: 'swap',
   preload: false,
 });
@@ -26,11 +27,8 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  // テーマごとの theme-color（指示書4-2 の5）
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fcfcfc' },
-    { media: '(prefers-color-scheme: dark)', color: '#111111' },
-  ],
+  // ライト単一テーマ（淡いミントの背景色）
+  themeColor: '#ecf6f7',
 };
 
 function buildCsp(): string {
@@ -52,9 +50,9 @@ function buildCsp(): string {
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  // テーマは prefers-color-scheme で自動切替（手動スイッチなし）。dark クラスは付けない
+  // ライト単一テーマ（ダークは廃止）
   return (
-    <html lang="ja" className={`${geist.variable} ${plex.variable}`}>
+    <html lang="ja" className={`${manrope.variable} ${notoJp.variable}`}>
       <head>
         <meta httpEquiv="Content-Security-Policy" content={buildCsp()} />
       </head>

@@ -168,9 +168,9 @@ export default function SetupPage() {
         <section className="grid gap-4 border-y border-line-subtle py-5">
           <Stepper label={t.admin.setup.people} value={people} min={2} max={256} onChange={setPeople} suffix={t.admin.setup.peopleUnit} />
           <Stepper label={t.admin.setup.boards} value={boards} min={1} max={32} onChange={setBoards} suffix={t.admin.setup.boardsUnit} />
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col items-stretch gap-2">
             <span className="text-[15px] text-fg">{t.admin.setup.teamType}</span>
-            <div className="w-[260px]">
+            <div className="w-full">
               <Segmented
                 label={t.admin.setup.teamType}
                 value={teamType}

@@ -17,7 +17,8 @@ export function Segmented<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="flex gap-0.5 rounded-[var(--radius-sm)] border border-line-subtle bg-surface p-0.5"
+      className="flex gap-1 rounded-[var(--radius-segment)] border border-line bg-surface p-1"
+      style={{ boxShadow: 'var(--shadow-sm)' }}
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -28,8 +29,8 @@ export function Segmented<T extends string>({
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cx(
-              'min-h-[40px] flex-1 rounded-[4px] px-3 text-[15px] font-medium transition-colors duration-[120ms]',
-              active ? 'bg-accent text-accent-fg' : 'text-muted hover:text-fg',
+              'min-h-[40px] min-w-0 flex-1 rounded-[7px] px-2 text-[13px] whitespace-nowrap transition-colors duration-[120ms]',
+              active ? 'bg-accent font-bold text-accent-fg' : 'font-medium text-muted hover:text-fg',
             )}
           >
             {o.label}

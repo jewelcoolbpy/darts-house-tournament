@@ -7,6 +7,7 @@
   --color-surface: var(--bg-subtle);
   --color-surface-2: var(--bg-subtle-2);
   --color-control: var(--bg-control);
+  --color-control-hover: var(--bg-control-hover);
   --color-fg: var(--text);
   --color-muted: var(--text-muted);
   --color-line-subtle: var(--border-subtle);
@@ -17,18 +18,21 @@
   --color-accent-weak: var(--accent-bg);
   --color-accent-fg: var(--accent-contrast);
   --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--c-primary-soft);
+  --color-accent-surface: var(--c-accent-surface);
   --color-live: var(--live-solid);
   --color-live-weak: var(--live-bg);
   --color-live-text: var(--live-text);
   --color-danger: var(--danger-solid);
+  --color-danger-weak: var(--danger-bg);
   --color-danger-text: var(--danger-text);
   --color-warning: var(--warning-solid);
+  --color-warning-weak: var(--warning-bg);
   --color-warning-text: var(--warning-text);
+  --color-info: var(--info-solid);
+  --color-disabled: var(--disabled);
 
-  --font-sans: var(--font-geist), var(--font-plex), system-ui, sans-serif;
-
-  --radius-sm: 6px;
-  --radius-md: 12px;
+  --font-sans: var(--font-latin), var(--font-jp), system-ui, sans-serif;
 }
 
 @layer base {
