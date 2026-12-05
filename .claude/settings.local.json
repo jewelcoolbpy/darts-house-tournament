@@ -1,7 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(pnpm --filter @darts/web exec tsc --noEmit)"
-    ]
-  }
-}
