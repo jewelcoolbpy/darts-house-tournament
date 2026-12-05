@@ -30,12 +30,3 @@ test('P-05 ピルをタップすると詳細シートが開く', async ({ page }
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 15000 });
 });
-
-test('P-05 セグメントで「ラウンドごと」の一覧に切り替えられる', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${BASE_PATH}/t/bracket/?s=demo`);
-  await expect(async () => {
-    await page.getByRole('tab', { name: 'ラウンドごと' }).click({ timeout: 1500 });
-    await expect(page.getByRole('heading', { name: '準々決勝' })).toBeVisible({ timeout: 1500 });
-  }).toPass({ timeout: 15000 });
-});

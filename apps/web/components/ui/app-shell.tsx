@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, Grid3x3, ListOrdered, Trophy, User } from 'lucide-react';
+import { Grid3x3, ListOrdered, Trophy, User } from 'lucide-react';
 
 import { cx } from '@/lib/cx';
 import { messages, t } from '@/lib/messages';
@@ -35,7 +35,6 @@ export function AppHeader({ updatedAt }: { updatedAt: string }) {
 }
 
 const TABS = [
-  { href: '/t/live/', label: t.nav.live, Icon: Activity },
   { href: '/t/groups/', label: t.nav.groups, Icon: Grid3x3 },
   { href: '/t/matches/', label: t.nav.matches, Icon: ListOrdered },
   { href: '/t/bracket/', label: t.nav.bracket, Icon: Trophy },
@@ -51,9 +50,9 @@ export function BottomNav() {
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       aria-label="画面切り替え"
     >
-      <ul className="mx-auto grid max-w-[560px] grid-cols-5">
+      <ul className="mx-auto grid max-w-[560px] grid-cols-4">
         {TABS.map(({ href, label, Icon }) => {
-          const active = path === href || (href !== '/t/live/' && path.startsWith(href));
+          const active = path === href || path.startsWith(href);
           return (
             <li key={href}>
               <Link

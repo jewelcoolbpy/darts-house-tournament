@@ -28,32 +28,42 @@ export default function GroupsPage() {
         options={snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` }))}
       />
 
-      {/* 星取表：2段セル（上=記号、下=スコア）。斜線=試合が当たらない。右端に勝・負・順位 */}
+      {/* 星取表：2段セル（上=記号、下=スコア）。斜線=試合が当たらない。右端に 勝・負・勝LEG・負LEG・順位 */}
       <section className="-mx-4 overflow-x-auto px-4" tabIndex={0} role="group" aria-label="星取表（横スクロール）">
-        <table className="border-collapse text-center">
+        <table className="border-collapse border border-line text-center">
           <thead>
             <tr>
-              <th className="sticky left-0 z-10 bg-canvas p-0" />
+              <th className="sticky left-0 z-10 border border-line bg-canvas p-0" />
               {seats.map((_, i) => (
-                <th key={i} className="tnum p-1 text-[11px] font-medium text-muted">
+                <th key={i} className="tnum border border-line p-1 text-[11px] font-medium text-muted">
                   {i + 1}
                 </th>
               ))}
-              <th className="border-l border-line px-2 py-1 text-[11px] font-medium text-muted">勝</th>
-              <th className="px-2 py-1 text-[11px] font-medium text-muted">負</th>
-              <th className="px-2 py-1 text-[11px] font-medium text-muted">順位</th>
+              <th className="border border-line border-l-2 px-2 py-1 text-[11px] font-medium text-muted">勝</th>
+              <th className="border border-line px-2 py-1 text-[11px] font-medium text-muted">負</th>
+              <th className="border border-line px-1.5 py-1 text-[11px] font-medium text-muted">
+                <span className="block leading-none">勝</span>
+                <span className="block text-[9px] leading-tight text-muted">LEG</span>
+              </th>
+              <th className="border border-line px-1.5 py-1 text-[11px] font-medium text-muted">
+                <span className="block leading-none">負</span>
+                <span className="block text-[9px] leading-tight text-muted">LEG</span>
+              </th>
+              <th className="border border-line px-2 py-1 text-[11px] font-medium text-muted">順位</th>
             </tr>
           </thead>
           <tbody>
             {seats.map((rowId, r) => {
               const mineRow = rowId === myId;
               const st = standBy.get(rowId);
+              const num = (strong = false) =>
+                cx('tnum border border-line px-2 text-[14px]', strong ? 'font-semibold text-fg' : 'text-muted', mineRow && 'bg-[var(--accent-bg)]');
               return (
                 <tr key={rowId}>
                   <th
                     scope="row"
                     className={cx(
-                      'sticky left-0 z-10 w-[60px] min-w-[60px] border-y border-line-subtle bg-canvas px-1 py-1 text-center align-middle',
+                      'sticky left-0 z-10 w-[60px] min-w-[60px] border border-line bg-canvas px-1 py-1 text-center align-middle',
                       mineRow && 'bg-[var(--accent-bg)]',
                     )}
                   >
@@ -72,18 +82,14 @@ export default function GroupsPage() {
                       self={r === c}
                       match={r === c ? null : group.cell(rowId, colId)}
                       rowId={rowId}
-                      highlight={rowId === myId || colId === myId}
+                      highlight={mineRow}
                     />
                   ))}
-                  <td className={cx('tnum border-l border-line border-y border-line-subtle px-2 text-[14px] font-semibold text-fg', mineRow && 'bg-[var(--accent-bg)]')}>
-                    {st?.wins ?? 0}
-                  </td>
-                  <td className={cx('tnum border-y border-line-subtle px-2 text-[14px] text-muted', mineRow && 'bg-[var(--accent-bg)]')}>
-                    {st?.losses ?? 0}
-                  </td>
-                  <td className={cx('tnum border-y border-line-subtle px-2 text-[14px] font-semibold text-fg', mineRow && 'bg-[var(--accent-bg)]')}>
-                    {st?.rank ?? '—'}
-                  </td>
+                  <td className={cx(num(true), 'border-l-2')}>{st?.wins ?? 0}</td>
+                  <td className={num()}>{st?.losses ?? 0}</td>
+                  <td className={num()}>{st?.legsWon ?? 0}</td>
+                  <td className={num()}>{st?.legsLost ?? 0}</td>
+                  <td className={num(true)}>{st?.rank ?? '—'}</td>
                 </tr>
               );
             })}
@@ -129,12 +135,13 @@ export default function GroupsPage() {
 }
 
 function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match | null; rowId: string; highlight: boolean }) {
-  const base = 'border border-line-subtle p-0 align-middle';
+  const base = 'border border-line p-0 align-middle';
   const size = 'h-11 w-10 min-w-10';
+  const hl = highlight ? 'bg-[var(--accent-bg)]' : '';
   if (self) {
     // 自分自身も「試合が当たらない」セル → 斜線（添付2のグループ表と同じ）
     return (
-      <td className={cx(base, size)} aria-label="自分">
+      <td className={cx(base, size, hl)} aria-label="自分">
         <span
           className="block h-full w-full"
           style={{
@@ -149,7 +156,7 @@ function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match |
   if (!match) {
     // 対戦なし＝試合が当たらない → 斜線（記号なし）。×は使わない
     return (
-      <td className={cx(base, size)} aria-label={t.groups.excluded}>
+      <td className={cx(base, size, hl)} aria-label={t.groups.excluded}>
         <span
           className="block h-full w-full"
           style={{
@@ -161,7 +168,6 @@ function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match |
       </td>
     );
   }
-  const hl = highlight ? 'bg-[var(--accent-bg)]' : '';
   if (match.state === 'completed') {
     const win = match.winnerTeamId === rowId;
     const a = match.teamAId === rowId ? match.legsA : match.legsB;

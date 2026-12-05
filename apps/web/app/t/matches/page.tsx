@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 
-import { Segmented } from '@/components/ui/segmented';
 import { Score } from '@/components/ui/score';
+import { Segmented } from '@/components/ui/segmented';
 import { StateLabel } from '@/components/ui/match-state';
 import { t } from '@/lib/messages';
 import { getSnapshot, type Match, type MatchState } from '@/lib/demo';
@@ -17,22 +17,18 @@ const SECTIONS: { key: MatchState | 'upcoming'; label: string; states: MatchStat
 
 export default function MatchesPage() {
   const snap = getSnapshot();
-  const [scope, setScope] = useState<'all' | 'mine'>('all');
-  const all = [...snap.matches, ...snap.bracket];
-  const list = scope === 'mine' ? all.filter((m) => m.teamAId === snap.myTeamId || m.teamBId === snap.myTeamId) : all;
+  const myId = snap.myTeamId;
+  const KNOCKOUT = '__ko__';
+  const tabs = [...snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` })), { value: KNOCKOUT, label: t.bracket.title }];
+  const [tab, setTab] = useState(snap.groups[0]?.name ?? KNOCKOUT);
+
+  const list = tab === KNOCKOUT ? snap.bracket : snap.matches.filter((m) => m.groupName === tab);
 
   return (
     <div className="flex flex-col gap-5">
       <h1 className="text-[20px] font-semibold text-fg">{t.matches.title}</h1>
-      <Segmented
-        label="表示"
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: 'all', label: t.matches.all },
-          { value: 'mine', label: t.matches.mine },
-        ]}
-      />
+
+      <Segmented label="組" value={tab} onChange={setTab} options={tabs} />
 
       {list.length === 0 ? (
         <p className="py-10 text-center text-[15px] text-muted">{t.matches.none}</p>
@@ -48,7 +44,7 @@ export default function MatchesPage() {
               </h2>
               <ul className="divide-y divide-line-subtle border-y border-line-subtle">
                 {rows.map((m) => (
-                  <Row key={m.id} m={m} mine={m.teamAId === snap.myTeamId || m.teamBId === snap.myTeamId} />
+                  <Row key={m.id} m={m} mine={m.teamAId === myId || m.teamBId === myId} />
                 ))}
               </ul>
             </section>
@@ -63,8 +59,8 @@ function Row({ m, mine }: { m: Match; mine: boolean }) {
   return (
     <li className={mine ? 'bg-[var(--accent-bg)]' : undefined}>
       <div className="flex items-center gap-3 py-3">
-        <span className="tnum w-14 text-[12px] text-muted">
-          {m.groupName ? `${m.groupName}組` : m.roundLabel}
+        <span className="tnum w-16 text-[12px] text-muted">
+          {m.phase === 'knockout' ? m.roundLabel : `第${m.seqNo}試合`}
           {m.boardName && <span className="block">{m.boardName}</span>}
         </span>
         <span className="min-w-0 flex-1">
