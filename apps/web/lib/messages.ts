@@ -87,6 +87,23 @@ export const t = {
       confirm: 'この進行表で確定する',
       round: '巡',
     },
+    groups: {
+      title: '組とロビンの設定',
+      teamType: 'チーム編成',
+      single: 'シングルス',
+      double: 'ダブルス',
+      trio: 'トリオス',
+      sample: (names: string) => `例：${names}`,
+      size: 'チーム数',
+      sizeUnit: 'チーム',
+      matches: '対戦数',
+      matchesUnit: '戦',
+      fullRobin: '総当たり',
+      summary: (m: number, cross: number) =>
+        cross === 0 ? `${m}試合・全員と対戦（総当たり）` : `${m}試合・各チーム${cross}チームとは当たらない`,
+      preview: 'プレビュー（斜線＝試合が当たらない）',
+      confirm: 'この設定で確定する',
+    },
     dashboard: {
       title: '進行ダッシュボード',
       boards: 'ボード',
