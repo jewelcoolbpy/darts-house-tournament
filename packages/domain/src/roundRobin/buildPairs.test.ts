@@ -110,6 +110,26 @@ describe('buildPairs（設計書 6.3）', () => {
   });
 });
 
+describe('buildPairs：shuffleSeats=false（当たらない相手を円の規則で固定）', () => {
+  it('席をシャッフルしないと、どの rng でも同じ組み合わせになる（決定的）', () => {
+    const a = buildPairs(6, 3, createRng(1), { shuffleSeats: false });
+    const b = buildPairs(6, 3, createRng(999), { shuffleSeats: false });
+    expect(a).toEqual(b);
+  });
+
+  it('6チーム・3試合：席0は距離1と真向かい（1・5・3）と当たり、2・4とは当たらない', () => {
+    const pairs = buildPairs(6, 3, createRng(1), { shuffleSeats: false });
+    const opp = (seat: number) =>
+      pairs.filter(([x, y]) => x === seat || y === seat).map(([x, y]) => (x === seat ? y : x)).sort((m, n) => m - n);
+    expect(opp(0)).toEqual([1, 3, 5]);
+  });
+
+  it('各席の試合数は k（決定的でも次数は保たれる）', () => {
+    const pairs = buildPairs(6, 3, createRng(1), { shuffleSeats: false });
+    expect(degrees(6, pairs)).toEqual([3, 3, 3, 3, 3, 3]);
+  });
+});
+
 describe('roundRobinPlan（設計書 6.1 のプレビュー）', () => {
   it('7チーム・4試合 → 総試合数14・×2・不足チームなし', () => {
     expect(roundRobinPlan(7, 4)).toEqual({

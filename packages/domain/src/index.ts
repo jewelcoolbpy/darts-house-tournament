@@ -10,7 +10,7 @@ export { DomainError, type DomainErrorCode } from './errors';
 export { createRng, shuffle, type Rng } from './rng';
 
 export { assignGroups } from './grouping/assignGroups';
-export { buildPairs, roundRobinPlan } from './roundRobin/buildPairs';
+export { buildPairs, roundRobinPlan, type BuildPairsOptions } from './roundRobin/buildPairs';
 export { buildRounds, countBackToBack, type BuildRoundsOptions } from './roundRobin/buildRounds';
 export { computeStandings } from './standings/computeStandings';
 export { seedBracket, meetingRound, standardBracketOrder } from './bracket/seedBracket';

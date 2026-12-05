@@ -372,6 +372,7 @@ function Pill({
   return (
     <button
       type="button"
+      data-testid="bk-pill"
       onClick={onSelect}
       className={cx('flex items-center gap-1.5 rounded-[7px] border bg-surface px-3 text-left', fullWidth ? 'relative w-full' : 'absolute')}
       style={{

@@ -28,6 +28,14 @@ export function roundRobinPlan(n: number, requestedK: number): RoundRobinPlan {
   };
 }
 
+export interface BuildPairsOptions {
+  /**
+   * 既定 true。席番号をランダムに入れ替えて×の位置を毎回変える（設計書 6.3）。
+   * false にするとシャッフルせず、当たらない相手を円の規則で固定する（決まったルール）。
+   */
+  readonly shuffleSeats?: boolean;
+}
+
 /**
  * 対戦カードを作る（設計書 6.3 巡回グラフ方式）。
  *
@@ -38,7 +46,12 @@ export function roundRobinPlan(n: number, requestedK: number): RoundRobinPlan {
  *
  * @returns 席番号（0..n−1）のペア。[小さい席, 大きい席] に正規化して昇順で返す
  */
-export function buildPairs(n: number, requestedK: number, rng: Rng): Pair[] {
+export function buildPairs(
+  n: number,
+  requestedK: number,
+  rng: Rng,
+  options: BuildPairsOptions = {},
+): Pair[] {
   const { k } = roundRobinPlan(n, requestedK);
   if (n < 2 || k === 0) return [];
 
@@ -73,10 +86,8 @@ export function buildPairs(n: number, requestedK: number, rng: Rng): Pair[] {
     }
   }
 
-  const seat = shuffle(
-    Array.from({ length: n }, (_, i) => i),
-    rng,
-  );
+  const identity = Array.from({ length: n }, (_, i) => i);
+  const seat = options.shuffleSeats === false ? identity : shuffle(identity, rng);
   const pairs: Pair[] = [];
   for (const key of edges) {
     const [rawA = '0', rawB = '0'] = key.split(',');

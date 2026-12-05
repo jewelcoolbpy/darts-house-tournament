@@ -11,8 +11,8 @@ test('P-05 トーナメント表：初期表示は線でつながった表（ピ
   // 勝ち上がりの線（SVG path）が描かれている
   expect(await page.locator('svg path').count()).toBeGreaterThan(0);
 
-  // 出場者ピル（タップできるボタン）がある
-  expect(await page.getByRole('button').filter({ hasText: '田中 / 伊藤' }).count()).toBeGreaterThan(0);
+  // 出場者ピル（タップできるボタン）が複数ある
+  expect(await page.getByTestId('bk-pill').count()).toBeGreaterThan(4);
 
   // ページ自体は横スクロールしない（表は内側のスクロール領域に収める）
   const overflows = await page.evaluate(
@@ -26,7 +26,7 @@ test('P-05 ピルをタップすると詳細シートが開く', async ({ page }
   await page.goto(`${BASE_PATH}/t/bracket/?s=demo`);
   // 静的書き出しはハイドレーション完了前のクリックが no-op になりうるので届くまで再試行
   await expect(async () => {
-    await page.getByRole('button').filter({ hasText: '田中 / 伊藤' }).first().click({ timeout: 1500 });
+    await page.getByTestId('bk-pill').first().click({ timeout: 1500 });
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 15000 });
 });

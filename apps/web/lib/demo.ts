@@ -2,11 +2,10 @@
  * デモ版のサンプルデータ（NEXT_PUBLIC_DEMO=1・DB接続なし）。
  *
  * 対戦カード・ラウンド編成・順位・ブラケット・進行表は packages/domain の純粋関数で生成する。
- * 28チーム・4組・各4試合・4台。予選進行中（一部試合中）＋ 決勝まで終わったサンプル大会。
+ * 22チーム・4組（A=4 / B=5 / C=6 / D=7）・4台。A/B組は総当たり、C/D組は各3戦（当たらない相手は円の規則で固定）。
  * 引き分けは存在しない（2LEG先取）。ロビン表は ○勝ち／×負け／塗りつぶし＝対戦なし。
  */
 import {
-  assignGroups,
   buildBracket,
   buildPairs,
   buildRounds,
@@ -253,7 +252,7 @@ export function getSnapshot(): Snapshot {
   if (cached) return cached;
 
   const rng = createRng(SEED);
-  const teams: Team[] = PAIR_NAMES.map((name, i) => ({
+  const teams: Team[] = PAIR_NAMES.slice(0, 22).map((name, i) => ({
     id: `team-${i + 1}`,
     entryNo: i + 1,
     name,
@@ -262,25 +261,31 @@ export function getSnapshot(): Snapshot {
   const nameById = new Map(teams.map((t) => [t.id, t.name]));
   const teamName = (id: TeamId | null): string => (id ? (nameById.get(id) ?? '—') : '勝者待ち');
 
-  const assignments = assignGroups(
-    teams.map((t) => ({ id: t.id, entryNo: t.entryNo })),
-    { groupCount: 4, capacity: 7, distribution: 'even', assignMethod: 'entry_order' },
-    rng,
-  );
+  // 組の人数と対戦ルール。k=size-1 で総当たり、それ未満で各 k 戦（当たらない相手は円の規則で固定）
+  const GROUP_CONFIG = [
+    { name: 'A', size: 4, k: 3 }, // 総当たり
+    { name: 'B', size: 5, k: 4 }, // 総当たり
+    { name: 'C', size: 6, k: 3 }, // 各3戦
+    { name: 'D', size: 7, k: 3 }, // 各3戦
+  ] as const;
 
   interface GroupBuild {
     name: string;
     teamIds: TeamId[];
     rounds: (readonly [number, number])[][];
   }
-  const builds: GroupBuild[] = assignments.map((a, idx) => {
-    const name = String.fromCharCode(65 + idx);
-    for (const id of a.teamIds) {
+  const builds: GroupBuild[] = [];
+  let cursor = 0;
+  GROUP_CONFIG.forEach((cfg, idx) => {
+    const teamIds = teams.slice(cursor, cursor + cfg.size).map((t) => t.id);
+    cursor += cfg.size;
+    for (const id of teamIds) {
       const t = teams.find((x) => x.id === id);
-      if (t) t.groupName = name;
+      if (t) t.groupName = cfg.name;
     }
-    const pairs = buildPairs(a.teamIds.length, 4, createRng(SEED + idx));
-    return { name, teamIds: [...a.teamIds], rounds: buildRounds(a.teamIds.length, pairs) };
+    // shuffleSeats:false で「当たらない相手」を円の規則で固定（ランダムにしない）
+    const pairs = buildPairs(teamIds.length, cfg.k, createRng(SEED + idx), { shuffleSeats: false });
+    builds.push({ name: cfg.name, teamIds, rounds: buildRounds(teamIds.length, pairs) });
   });
 
   // 設計書 9.2：各組の第1ラウンドを A→B→C→D、次に第2ラウンド…で通し番号
