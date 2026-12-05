@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Stepper } from '@/components/ui/stepper';
 import { buildPairs, createRng } from '@darts/domain';
 import { t } from '@/lib/messages';
+import { PUBLIC_URL } from '@/lib/site.config';
 
 type TeamType = '1' | '2' | '3';
 type Mode = 'full' | 'mirror';
@@ -28,6 +30,24 @@ const INITIAL: GroupSetting[] = [
 export default function GroupsSetupPage() {
   const [teamType, setTeamType] = useState<TeamType>('2');
   const [groups, setGroups] = useState<GroupSetting[]>(INITIAL);
+  const [advance, setAdvance] = useState(2);
+  const [published, setPublished] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  const entryUrl = `${PUBLIC_URL}t/entry/?s=demo`;
+  useEffect(() => {
+    if (!published) return;
+    void QRCode.toDataURL(entryUrl, { margin: 1, width: 240, color: { dark: '#0b0b0b', light: '#ffffff' } }).then(setQr);
+  }, [published, entryUrl]);
+
+  const setGroupCount = (n: number) =>
+    setGroups((prev) => {
+      if (n <= prev.length) return prev.slice(0, n);
+      const next = [...prev];
+      for (let i = prev.length; i < n; i++) {
+        next.push({ name: String.fromCharCode(65 + i), size: 5, mode: 'full' });
+      }
+      return next;
+    });
 
   const sample = MEMBERS.slice(0, Number(teamType)).join(' / ');
   const update = (i: number, patch: Partial<GroupSetting>) =>
@@ -36,6 +56,13 @@ export default function GroupsSetupPage() {
   return (
     <div className="flex flex-col gap-7">
       <h1 className="text-[20px] font-semibold text-fg">{t.admin.groups.title}</h1>
+
+      {/* 全体設定：ロビン数・決勝進出数 */}
+      <section className="grid max-w-[560px] gap-3 border-y border-line-subtle py-5">
+        <Stepper label={t.admin.groups.groupCount} value={groups.length} min={2} max={8} onChange={setGroupCount} suffix={t.admin.groups.groupCountUnit} />
+        <Stepper label={t.admin.groups.advance} value={advance} min={1} max={4} onChange={setAdvance} suffix={t.admin.groups.advanceUnit} />
+        <p className="tnum text-[13px] text-accent-text">{t.admin.groups.advanceSummary(groups.length * advance)}</p>
+      </section>
 
       {/* チーム編成 */}
       <section className="grid gap-3 border-y border-line-subtle py-5">
@@ -64,11 +91,28 @@ export default function GroupsSetupPage() {
         ))}
       </section>
 
-      <div className="max-w-[560px]">
-        <Button variant="primary" size="lg" className="w-full">
-          {t.admin.groups.confirm}
-        </Button>
-      </div>
+      {!published ? (
+        <div className="max-w-[560px]">
+          <Button variant="primary" size="lg" className="w-full" onClick={() => setPublished(true)}>
+            {t.admin.groups.publish}
+          </Button>
+        </div>
+      ) : (
+        <section className="max-w-[560px] rounded-[var(--radius-md)] border border-line-subtle p-5">
+          <p className="text-[15px] font-semibold text-accent-text">{t.admin.groups.published}</p>
+          <p className="mt-1 text-[13px] text-muted">{t.admin.groups.qrTitle}</p>
+          <div className="mt-4 flex items-center gap-5">
+            {qr && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={qr} alt="受付エントリーのQRコード" width={160} height={160} className="rounded-[var(--radius-sm)] bg-white p-2" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] text-muted">{t.admin.groups.urlLabel}</p>
+              <p className="mt-1 break-all text-[13px] text-fg">{entryUrl}</p>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

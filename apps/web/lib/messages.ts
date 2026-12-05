@@ -94,6 +94,15 @@ export const t = {
     },
     groups: {
       title: '組とロビンの設定',
+      groupCount: 'ロビン数',
+      groupCountUnit: '組',
+      advance: '決勝に上がる数',
+      advanceUnit: 'チーム/組',
+      advanceSummary: (total: number) => `決勝トーナメントに ${total} チームが進出`,
+      publish: 'この設定で確定する',
+      published: '受付用のQRとURLを発行しました',
+      qrTitle: '受付でこのQRを読み取ってエントリー',
+      urlLabel: 'エントリーURL',
       teamType: 'チーム編成',
       single: 'シングルス',
       double: 'ダブルス',
@@ -124,5 +133,15 @@ export const t = {
   },
   empty: {
     noDraw: 'まだ組み合わせが公開されていません。発表までお待ちください',
+  },
+  entry: {
+    title: '受付・エントリー',
+    lead: 'チーム名（ペア名）を入力してエントリーしてください',
+    player: (n: number) => `プレイヤー${n}`,
+    teamName: 'チーム表示名（任意）',
+    submit: 'エントリーする',
+    done: 'エントリーしました',
+    registered: '登録済みのチーム',
+    staffNote: 'お店で事前にペアを登録しておけます',
   },
 } as const;
