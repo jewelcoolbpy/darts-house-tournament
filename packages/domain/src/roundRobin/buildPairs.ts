@@ -34,6 +34,11 @@ export interface BuildPairsOptions {
    * false にするとシャッフルせず、当たらない相手を円の規則で固定する（決まったルール）。
    */
   readonly shuffleSeats?: boolean;
+  /**
+   * 'none'（既定）は requestedK に従う。'mirror' は「裏（反対の端）とだけ当たらない」。
+   * 席を昇順に並べると当たらないペアが反対角線になり、自分自身の対角線と合わせて×（バッテン）になる。
+   */
+  readonly exclude?: 'none' | 'mirror';
 }
 
 /**
@@ -52,6 +57,8 @@ export function buildPairs(
   rng: Rng,
   options: BuildPairsOptions = {},
 ): Pair[] {
+  if (options.exclude === 'mirror') return buildMirrorPairs(n, rng, options.shuffleSeats !== false);
+
   const { k } = roundRobinPlan(n, requestedK);
   if (n < 2 || k === 0) return [];
 
@@ -98,6 +105,27 @@ export function buildPairs(
   pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 
   validatePairs(n, k, pairs);
+  return pairs;
+}
+
+/**
+ * 裏（反対の端）とだけ当たらないペア（設計書 6.2b）。
+ * i と n-1-i を当てない＝反対角線。偶数人数は全員が1人ずつ当たらず、奇数人数は真ん中が全員と当たる。
+ */
+function buildMirrorPairs(n: number, rng: Rng, doShuffle: boolean): Pair[] {
+  if (n < 2) return [];
+  const identity = Array.from({ length: n }, (_, i) => i);
+  const seat = doShuffle ? shuffle(identity, rng) : identity;
+  const pairs: Pair[] = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (i + j === n - 1) continue; // 裏どうしは当てない
+      const a = at(seat, i);
+      const b = at(seat, j);
+      pairs.push(a < b ? [a, b] : [b, a]);
+    }
+  }
+  pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   return pairs;
 }
 

@@ -130,6 +130,33 @@ describe('buildPairs：shuffleSeats=false（当たらない相手を円の規則
   });
 });
 
+describe('buildPairs：exclude=mirror（裏とだけ当たらない＝バッテン）', () => {
+  const opp = (pairs: readonly Pair[], seat: number) =>
+    pairs
+      .filter(([x, y]) => x === seat || y === seat)
+      .map(([x, y]) => (x === seat ? y : x))
+      .sort((m, n) => m - n);
+
+  it('6チーム：各席は裏（n-1-i）とだけ当たらない（1-6 / 2-5 / 3-4）', () => {
+    const pairs = buildPairs(6, 5, createRng(1), { shuffleSeats: false, exclude: 'mirror' });
+    expect(opp(pairs, 0)).toEqual([1, 2, 3, 4]); // 席0は席5(裏)と当たらない
+    expect(opp(pairs, 1)).toEqual([0, 2, 3, 5]); // 席1は席4(裏)と当たらない
+    expect(opp(pairs, 2)).toEqual([0, 1, 4, 5]); // 席2は席3(裏)と当たらない
+  });
+
+  it('6チーム：当たらないのは反対角線の3ペアだけ（self除く）', () => {
+    const pairs = buildPairs(6, 5, createRng(1), { shuffleSeats: false, exclude: 'mirror' });
+    // フル15 − 裏3 = 12試合
+    expect(pairs).toHaveLength(12);
+  });
+
+  it('奇数7チーム：真ん中の席は全員と当たる（裏が自分自身）', () => {
+    const pairs = buildPairs(7, 6, createRng(1), { shuffleSeats: false, exclude: 'mirror' });
+    expect(opp(pairs, 3)).toEqual([0, 1, 2, 4, 5, 6]); // 席3は全員と当たる
+    expect(opp(pairs, 0)).toEqual([1, 2, 3, 4, 5]); // 席0は席6(裏)と当たらない
+  });
+});
+
 describe('roundRobinPlan（設計書 6.1 のプレビュー）', () => {
   it('7チーム・4試合 → 総試合数14・×2・不足チームなし', () => {
     expect(roundRobinPlan(7, 4)).toEqual({

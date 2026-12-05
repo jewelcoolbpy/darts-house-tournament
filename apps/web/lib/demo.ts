@@ -261,12 +261,12 @@ export function getSnapshot(): Snapshot {
   const nameById = new Map(teams.map((t) => [t.id, t.name]));
   const teamName = (id: TeamId | null): string => (id ? (nameById.get(id) ?? '—') : '勝者待ち');
 
-  // 組の人数と対戦ルール。k=size-1 で総当たり、それ未満で各 k 戦（当たらない相手は円の規則で固定）
+  // 組の人数と対戦ルール。full=総当たり、mirror=裏（反対の端）とだけ当たらない（×＝バッテン）
   const GROUP_CONFIG = [
-    { name: 'A', size: 4, k: 3 }, // 総当たり
-    { name: 'B', size: 5, k: 4 }, // 総当たり
-    { name: 'C', size: 6, k: 3 }, // 各3戦
-    { name: 'D', size: 7, k: 3 }, // 各3戦
+    { name: 'A', size: 4, mode: 'full' },   // 総当たり
+    { name: 'B', size: 5, mode: 'full' },   // 総当たり
+    { name: 'C', size: 6, mode: 'mirror' }, // 裏と当たらない（1-6 / 2-5 / 3-4）
+    { name: 'D', size: 7, mode: 'mirror' }, // 裏と当たらない
   ] as const;
 
   interface GroupBuild {
@@ -283,8 +283,11 @@ export function getSnapshot(): Snapshot {
       const t = teams.find((x) => x.id === id);
       if (t) t.groupName = cfg.name;
     }
-    // shuffleSeats:false で「当たらない相手」を円の規則で固定（ランダムにしない）
-    const pairs = buildPairs(teamIds.length, cfg.k, createRng(SEED + idx), { shuffleSeats: false });
+    // shuffleSeats:false で「当たらない相手」を席順の規則で固定（ランダムにしない）
+    const pairs = buildPairs(teamIds.length, teamIds.length - 1, createRng(SEED + idx), {
+      shuffleSeats: false,
+      exclude: cfg.mode === 'mirror' ? 'mirror' : 'none',
+    });
     builds.push({ name: cfg.name, teamIds, rounds: buildRounds(teamIds.length, pairs) });
   });
 

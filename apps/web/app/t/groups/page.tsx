@@ -15,6 +15,7 @@ export default function GroupsPage() {
   const seats = group.teamIds;
   const myId = snap.myTeamId;
   const advanceCount = 2;
+  const standBy = new Map(group.standings.map((row) => [row.teamId, row]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -27,9 +28,9 @@ export default function GroupsPage() {
         options={snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` }))}
       />
 
-      {/* ロビン表：2段セル（上=記号、下=スコア）。斜線=試合が当たらない（自分自身・対戦なし） */}
-      <section className="-mx-4 overflow-x-auto px-4" tabIndex={0} role="group" aria-label="ロビン表（横スクロール）">
-        <table className="w-full border-collapse text-center">
+      {/* 星取表：2段セル（上=記号、下=スコア）。斜線=試合が当たらない。右端に勝・負・順位 */}
+      <section className="-mx-4 overflow-x-auto px-4" tabIndex={0} role="group" aria-label="星取表（横スクロール）">
+        <table className="border-collapse text-center">
           <thead>
             <tr>
               <th className="sticky left-0 z-10 bg-canvas p-0" />
@@ -38,23 +39,31 @@ export default function GroupsPage() {
                   {i + 1}
                 </th>
               ))}
+              <th className="border-l border-line px-2 py-1 text-[11px] font-medium text-muted">勝</th>
+              <th className="px-2 py-1 text-[11px] font-medium text-muted">負</th>
+              <th className="px-2 py-1 text-[11px] font-medium text-muted">順位</th>
             </tr>
           </thead>
           <tbody>
             {seats.map((rowId, r) => {
               const mineRow = rowId === myId;
+              const st = standBy.get(rowId);
               return (
                 <tr key={rowId}>
                   <th
                     scope="row"
                     className={cx(
-                      'sticky left-0 z-10 max-w-[120px] border-y border-line-subtle bg-canvas py-1 pl-1 pr-3 text-left',
+                      'sticky left-0 z-10 w-[60px] min-w-[60px] border-y border-line-subtle bg-canvas px-1 py-1 text-center align-middle',
                       mineRow && 'bg-[var(--accent-bg)]',
                     )}
                   >
-                    <span className="tnum mr-1 text-[11px] text-muted">{r + 1}</span>
-                    <span className="clip inline-block max-w-[72px] align-middle text-[12px] text-fg">
-                      {snap.teamName(rowId)}
+                    <span className="tnum block text-[10px] leading-none text-muted">{r + 1}</span>
+                    <span className="mt-0.5 flex flex-col items-center leading-tight">
+                      {snap.teamName(rowId).split(' / ').map((part, i) => (
+                        <span key={i} className="clip max-w-[56px] text-[12px] text-fg">
+                          {part}
+                        </span>
+                      ))}
                     </span>
                   </th>
                   {seats.map((colId, c) => (
@@ -66,6 +75,15 @@ export default function GroupsPage() {
                       highlight={rowId === myId || colId === myId}
                     />
                   ))}
+                  <td className={cx('tnum border-l border-line border-y border-line-subtle px-2 text-[14px] font-semibold text-fg', mineRow && 'bg-[var(--accent-bg)]')}>
+                    {st?.wins ?? 0}
+                  </td>
+                  <td className={cx('tnum border-y border-line-subtle px-2 text-[14px] text-muted', mineRow && 'bg-[var(--accent-bg)]')}>
+                    {st?.losses ?? 0}
+                  </td>
+                  <td className={cx('tnum border-y border-line-subtle px-2 text-[14px] font-semibold text-fg', mineRow && 'bg-[var(--accent-bg)]')}>
+                    {st?.rank ?? '—'}
+                  </td>
                 </tr>
               );
             })}
