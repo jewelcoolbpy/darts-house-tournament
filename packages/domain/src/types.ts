@@ -287,60 +287,75 @@ export interface BracketLayoutMatch {
   readonly nextMatchKey: string | null;
   readonly nextSlot: 'a' | 'b' | null;
   readonly isThirdPlace: boolean;
-  /** 勝者が次の枠へ進んだ（この枠から出る勝ち上がり線をアクセントにするか） */
+  /** 勝者が次の枠へ進んだか（勝ち上がり線をアクセントにするか） */
   readonly decided: boolean;
+  /** どちらのスロットが勝者か（線の色分け用）。未決なら null */
+  readonly winnerSlot: 'a' | 'b' | null;
 }
 
 export type BracketOrientation = 'horizontal' | 'symmetric';
 
 export interface BracketLayoutOptions {
   readonly orientation: BracketOrientation;
-  readonly boxW: number;
-  readonly boxH: number;
+  /** 出場者ピルの幅・高さ */
+  readonly pillW: number;
+  readonly pillH: number;
   /** 列（ラウンド）の間隔 */
   readonly colGap: number;
-  /** 枠の縦の間隔 */
-  readonly rowGap: number;
+  /** 同じ試合の2ピルの間隔（狭い） */
+  readonly inGap: number;
+  /** 試合どうしの間隔（広い） */
+  readonly outGap: number;
 }
 
 export type BracketSide = 'left' | 'right' | 'center';
-
-export interface BracketBox {
-  readonly key: string;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-  readonly roundNo: number;
-  readonly side: BracketSide;
-}
 
 export interface BracketPoint {
   readonly x: number;
   readonly y: number;
 }
 
-export interface BracketLine {
-  readonly fromKey: string;
-  readonly toKey: string;
-  /** 折れ線の頂点（枠の中央から次の枠の中央へ） */
-  readonly points: readonly BracketPoint[];
-  /** 勝ち上がりの線か（true=アクセント2px / false=1px） */
-  readonly accent: boolean;
-}
-
-export interface BracketRoundColumn {
+/** 出場者1人ぶんの枠（カプセル）。1試合につき slot a/b の2つ。 */
+export interface BracketPill {
+  readonly matchKey: string;
+  readonly slot: 'a' | 'b';
   readonly roundNo: number;
   readonly x: number;
-  readonly centerX: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly side: BracketSide;
+}
+
+export type BracketSegKind = 'a' | 'b' | 'bar' | 'onward';
+
+export interface BracketConnectorSeg {
+  readonly kind: BracketSegKind;
+  readonly points: readonly BracketPoint[];
+}
+
+/** 1試合ぶんの勝ち上がり線（2ピルを束ねて勝者の枠へ）。 */
+export interface BracketConnector {
+  readonly matchKey: string;
+  readonly decided: boolean;
+  readonly winnerSlot: 'a' | 'b' | null;
+  /** 決勝→優勝の線か */
+  readonly toChampion: boolean;
+  readonly segments: readonly BracketConnectorSeg[];
+}
+
+export interface BracketChampion {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
 }
 
 export interface BracketLayout {
-  readonly boxes: readonly BracketBox[];
-  readonly lines: readonly BracketLine[];
-  /** 「優勝」の枠（決勝の右／中央下） */
-  readonly champion: BracketBox | null;
-  readonly roundColumns: readonly BracketRoundColumn[];
+  readonly pills: readonly BracketPill[];
+  readonly connectors: readonly BracketConnector[];
+  /** 「優勝」の枠（中央／横型は右端） */
+  readonly champion: BracketChampion | null;
   readonly width: number;
   readonly height: number;
 }

@@ -11,17 +11,16 @@ import type {
 
 const OPTS: BracketLayoutOptions = {
   orientation: 'horizontal',
-  boxW: 148,
-  boxH: 56,
-  colGap: 28,
-  rowGap: 12,
+  pillW: 168,
+  pillH: 30,
+  colGap: 36,
+  inGap: 6,
+  outGap: 14,
 };
 
-/** N チームの枠。byes 個だけ BYE（空き枠）を各1回戦に1つずつ散らす。 */
 function seedingOf(size: number, byes = 0): BracketSeeding {
   const slots: (TeamId | null)[] = [];
   for (let i = 0; i < size; i++) slots.push(`t${i}`);
-  // 1回戦の teamB（奇数 index）を先頭から byes 個だけ空きにする
   for (let b = 0; b < byes; b++) slots[b * 2 + 1] = null;
   return { size, slots, seeds: [], byeTeamIds: [] };
 }
@@ -35,28 +34,23 @@ function toLayoutInput(matches: readonly BracketMatch[]): BracketLayoutMatch[] {
     nextSlot: m.nextSlot,
     isThirdPlace: m.isThirdPlace,
     decided: m.winnerTeamId !== null,
+    winnerSlot: m.winnerTeamId === null ? null : m.winnerTeamId === m.teamA ? 'a' : 'b',
   }));
 }
 
-function overlaps(
-  a: { x: number; y: number; w: number; h: number },
-  b: { x: number; y: number; w: number; h: number },
-): boolean {
+function overlaps(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-function assertNoOverlap(boxes: readonly { key: string; x: number; y: number; w: number; h: number }[]) {
+function assertNoOverlap(boxes: readonly { x: number; y: number; w: number; h: number }[], label: (i: number) => string) {
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      expect(
-        overlaps(boxes[i]!, boxes[j]!),
-        `${boxes[i]!.key} overlaps ${boxes[j]!.key}`,
-      ).toBe(false);
+      expect(overlaps(boxes[i]!, boxes[j]!), `${label(i)} overlaps ${label(j)}`).toBe(false);
     }
   }
 }
 
-describe('layoutBracket（横型）', () => {
+describe('layoutBracket（横型・ピル方式）', () => {
   for (const size of [4, 8, 16, 32]) {
     describe(`${size} チーム`, () => {
       const matches = buildBracket(seedingOf(size), { thirdPlace: true });
@@ -64,93 +58,93 @@ describe('layoutBracket（横型）', () => {
       const layout = layoutBracket(input, OPTS);
       const mainCount = input.filter((m) => !m.isThirdPlace).length;
 
-      it('3位決定戦を除いた全試合ぶんの枠がある', () => {
-        expect(layout.boxes).toHaveLength(mainCount);
-        expect(layout.boxes.some((b) => b.key === 'third')).toBe(false);
+      it('1試合につき2ピル（3位決定戦は除外）', () => {
+        expect(layout.pills).toHaveLength(mainCount * 2);
+        expect(layout.pills.some((p) => p.matchKey === 'third')).toBe(false);
       });
 
-      it('枠が重ならない（優勝枠も含む）', () => {
-        const all = [...layout.boxes, ...(layout.champion ? [layout.champion] : [])];
-        assertNoOverlap(all);
+      it('ピルが重ならない（優勝枠も含む）', () => {
+        const all = [...layout.pills, ...(layout.champion ? [layout.champion] : [])];
+        assertNoOverlap(all, (i) => (all[i] as { matchKey?: string }).matchKey ?? 'champion');
       });
 
       it('優勝枠が決勝の右にある', () => {
-        const finalBox = layout.boxes.find((b) => b.roundNo === Math.log2(size));
+        const finalPill = layout.pills.find((p) => p.roundNo === Math.log2(size));
         expect(layout.champion).not.toBeNull();
-        expect(finalBox).toBeTruthy();
-        expect(layout.champion!.x).toBeGreaterThan(finalBox!.x);
+        expect(finalPill).toBeTruthy();
+        expect(layout.champion!.x).toBeGreaterThan(finalPill!.x);
       });
 
-      it('各試合の線が、次の試合の枠の該当スロットの行に入る', () => {
-        const byKey = new Map(layout.boxes.map((b) => [b.key, b]));
+      it('各試合に1本のコネクタがあり、onward が親ピルに届く', () => {
+        const R = Math.log2(size);
+        const pillCenter = (key: string, slot: 'a' | 'b') => {
+          const p = layout.pills.find((x) => x.matchKey === key && x.slot === slot)!;
+          return { x: p.x, y: p.y + p.h / 2, right: p.x + p.w };
+        };
         for (const m of input) {
-          if (m.isThirdPlace || m.nextMatchKey === null) continue;
-          const line = layout.lines.find((l) => l.fromKey === m.key && l.toKey === m.nextMatchKey);
-          expect(line, `line ${m.key}->${m.nextMatchKey}`).toBeTruthy();
-          const from = byKey.get(m.key)!;
-          const to = byKey.get(m.nextMatchKey)!;
-          const first = line!.points[0]!;
-          const last = line!.points[line!.points.length - 1]!;
-          // 出発は自分の右中央
-          expect(first.x).toBeCloseTo(from.x + from.w, 5);
-          expect(first.y).toBeCloseTo(from.y + from.h / 2, 5);
-          // 到着は次枠の左端・該当スロットの行
-          expect(last.x).toBeCloseTo(to.x, 5);
-          const slotY = to.y + (m.nextSlot === 'a' ? to.h * 0.25 : to.h * 0.75);
-          expect(last.y).toBeCloseTo(slotY, 5);
+          if (m.isThirdPlace) continue;
+          const c = layout.connectors.find((x) => x.matchKey === m.key)!;
+          expect(c, `connector ${m.key}`).toBeTruthy();
+          if (m.roundNo === R) {
+            // 横型：決勝も通常のブラケットで優勝枠へ向かう
+            const onward = c.segments.find((s) => s.kind === 'onward')!;
+            const last = onward.points[onward.points.length - 1]!;
+            expect(last.x).toBeCloseTo(layout.champion!.x, 5);
+            expect(last.y).toBeCloseTo(layout.champion!.y + layout.champion!.h / 2, 5);
+          } else {
+            const onward = c.segments.find((s) => s.kind === 'onward')!;
+            const last = onward.points[onward.points.length - 1]!;
+            const parent = pillCenter(m.nextMatchKey!, m.nextSlot!);
+            expect(last.x).toBeCloseTo(parent.x, 5); // 横型は親の左端へ
+            expect(last.y).toBeCloseTo(parent.y, 5);
+          }
         }
       });
 
-      it('勝ち上がり線の総数は N-1（優勝への線を含む）', () => {
-        expect(layout.lines).toHaveLength(size - 1);
+      it('決着済みコネクタに winnerSlot が入る（赤線にする根拠）', () => {
+        const decided = input.filter((m) => !m.isThirdPlace && m.decided);
+        for (const m of decided) {
+          const c = layout.connectors.find((x) => x.matchKey === m.key)!;
+          expect(c.decided).toBe(true);
+          expect(c.winnerSlot === 'a' || c.winnerSlot === 'b').toBe(true);
+        }
       });
     });
   }
 
-  it('決着済みの数だけアクセント線になる', () => {
-    const matches = buildBracket(seedingOf(8), { thirdPlace: true });
-    const input = toLayoutInput(matches).map((m) => ({ ...m, decided: true }));
-    const layout = layoutBracket(input, OPTS);
-    // 全試合決着 → 全線アクセント（優勝への線含む）
-    expect(layout.lines.every((l) => l.accent)).toBe(true);
-    const none = layoutBracket(
-      input.map((m) => ({ ...m, decided: false })),
-      OPTS,
-    );
-    expect(none.lines.some((l) => l.accent)).toBe(false);
-  });
-
-  it('BYE があっても枠が重ならず線がつながる（16チーム・2 BYE）', () => {
+  it('BYE があってもピルが重ならずコネクタが成立（16チーム・2 BYE）', () => {
     const matches = buildBracket(seedingOf(16, 2), { thirdPlace: true });
-    const input = toLayoutInput(matches);
-    const layout = layoutBracket(input, OPTS);
-    const all = [...layout.boxes, ...(layout.champion ? [layout.champion] : [])];
-    assertNoOverlap(all);
-    const keys = new Set(layout.boxes.map((b) => b.key));
-    for (const l of layout.lines) {
-      if (l.toKey === '__champion__') continue;
-      expect(keys.has(l.toKey)).toBe(true);
-    }
+    const layout = layoutBracket(toLayoutInput(matches), OPTS);
+    const all = [...layout.pills, ...(layout.champion ? [layout.champion] : [])];
+    assertNoOverlap(all, (i) => String(i));
+    expect(layout.connectors.length).toBe(matches.filter((m) => !m.isThirdPlace).length);
   });
 });
 
-describe('layoutBracket（左右対称）', () => {
+describe('layoutBracket（左右対称・ピル方式）', () => {
   const SYM: BracketLayoutOptions = { ...OPTS, orientation: 'symmetric' };
 
   for (const size of [4, 8, 16, 32]) {
-    it(`${size} チーム：枠が重ならず、決勝が中央にある`, () => {
+    it(`${size} チーム：ピルが重ならず、決勝の2ピルが左右に分かれ、優勝が中央`, () => {
       const matches = buildBracket(seedingOf(size), { thirdPlace: true });
       const layout = layoutBracket(toLayoutInput(matches), SYM);
-      const all = [...layout.boxes, ...(layout.champion ? [layout.champion] : [])];
-      assertNoOverlap(all);
-      const finalBox = layout.boxes.find((b) => b.roundNo === Math.log2(size))!;
-      const finalCenter = finalBox.x + finalBox.w / 2;
-      // 決勝は全体の中央付近
-      expect(Math.abs(finalCenter - layout.width / 2)).toBeLessThanOrEqual(finalBox.w);
-      // 左右両側に枠がある
-      expect(layout.boxes.some((b) => b.side === 'left')).toBe(true);
-      expect(layout.boxes.some((b) => b.side === 'right')).toBe(true);
-      expect(finalBox.side).toBe('center');
+      const all = [...layout.pills, ...(layout.champion ? [layout.champion] : [])];
+      assertNoOverlap(all, (i) => String(i));
+
+      const R = Math.log2(size);
+      const finalPills = layout.pills.filter((p) => p.roundNo === R);
+      expect(finalPills).toHaveLength(2);
+      expect(finalPills.map((p) => p.side).sort()).toEqual(['left', 'right']);
+
+      // 優勝は左右 finalist の間
+      const champCenter = layout.champion!.x + layout.champion!.w / 2;
+      const lx = finalPills.find((p) => p.side === 'left')!.x;
+      const rx = finalPills.find((p) => p.side === 'right')!.x;
+      expect(champCenter).toBeGreaterThan(lx);
+      expect(champCenter).toBeLessThan(rx + layout.champion!.w);
+
+      expect(layout.pills.some((p) => p.side === 'left')).toBe(true);
+      expect(layout.pills.some((p) => p.side === 'right')).toBe(true);
     });
   }
 });

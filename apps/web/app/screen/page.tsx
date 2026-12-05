@@ -89,7 +89,7 @@ export default function ScreenPage() {
       {/* 面2：決勝トーナメント（左右対称）。1画面に収める */}
       <section className="flex min-h-dvh snap-start flex-col justify-center border-t border-line px-10 py-8">
         <h2 className="mb-6 text-[40px] font-semibold">{t.bracket.title}</h2>
-        <BracketView nodes={snap.bracket} myTeamId={null} slug={snap.slug} orientation="symmetric" maxScale={2.2} />
+        <BracketView nodes={snap.bracket} myTeamId={null} slug={snap.slug} orientation="symmetric" maxScale={2.2} bleed={false} />
       </section>
     </div>
   );

@@ -1,315 +1,280 @@
 import { DomainError } from '../errors';
 import type {
-  BracketBox,
+  BracketChampion,
+  BracketConnector,
+  BracketConnectorSeg,
   BracketLayout,
   BracketLayoutMatch,
   BracketLayoutOptions,
-  BracketLine,
-  BracketPoint,
-  BracketRoundColumn,
+  BracketPill,
   BracketSide,
 } from '../types';
 
 const CHAMPION_KEY = '__champion__';
 
-interface Placed {
-  readonly m: BracketLayoutMatch;
+interface XY {
   x: number;
   y: number;
-  side: BracketSide;
 }
 
 /**
- * トーナメント表の枠の座標と線の経路を計算する純粋関数（設計書 10.4 / P-05）。
+ * トーナメント表の「出場者ピル」の座標と勝ち上がり線を計算する純粋関数（設計書 10.4 / P-05）。
  *
- * 入力は各試合の round・posInRound・nextMatchKey・nextSlot・decided だけ。
- * 出力は枠の座標と、勝ち上がりの折れ線（横型＝左→右、左右対称＝中央収束の2種）。
- * 3位決定戦は本体のレイアウトから除外する（UI 側で下に別掲）。
- *
- * 座標系は左上原点・右下方向が正。線は「枠の中央から出て、次の試合の
- * 該当スロット（a=上段・b=下段）の行の高さへ入る」よう引く。
+ * 1試合＝slot a/b の2ピル。勝者は次のラウンドの1ピルへ上がる（＝展開していくブラケット）。
+ * 入力は各試合の round・posInRound・nextSlot・decided・winnerSlot だけ。
+ * 出力はピルの座標と、2ピルを束ねて勝者の枠へ向かう折れ線（横型＝左→右、左右対称＝中央収束）。
+ * 3位決定戦はレイアウトから除外する（UI 側で下に別掲）。
  */
 export function layoutBracket(
   matches: readonly BracketLayoutMatch[],
   options: BracketLayoutOptions,
 ): BracketLayout {
-  const { boxW, boxH, colGap, rowGap } = options;
+  const { pillW, pillH, colGap, inGap, outGap } = options;
   const main = matches.filter((m) => !m.isThirdPlace);
   if (main.length === 0) {
-    return { boxes: [], lines: [], champion: null, roundColumns: [], width: 0, height: 0 };
+    return { pills: [], connectors: [], champion: null, width: 0, height: 0 };
   }
 
-  const byKey = new Map<string, BracketLayoutMatch>();
-  for (const m of main) byKey.set(m.key, m);
+  const R = Math.max(...main.map((m) => m.roundNo));
+  const finalMatch = main.find((m) => m.roundNo === R);
+  if (!finalMatch) throw new DomainError('bracket_validation_failed', { reason: 'no_final' });
 
-  const totalRounds = Math.max(...main.map((m) => m.roundNo));
-  const finalMatch = main.find((m) => m.roundNo === totalRounds);
-  if (!finalMatch) {
-    throw new DomainError('bracket_validation_failed', { reason: 'no_final' });
-  }
+  const colPitch = pillW + colGap;
+  const geo = { pillW, pillH, colGap, inGap, outGap };
 
-  // 親（nextMatchKey の先）→ その feeder 試合の一覧
-  const feedersOf = new Map<string, BracketLayoutMatch[]>();
-  for (const m of main) {
-    if (m.nextMatchKey === null) continue;
-    const list = feedersOf.get(m.nextMatchKey) ?? [];
-    list.push(m);
-    feedersOf.set(m.nextMatchKey, list);
-  }
-
-  const cell = boxH + rowGap; // 1回戦の縦ピッチ
-  const colPitch = boxW + colGap;
-
-  const placed =
-    options.orientation === 'symmetric'
-      ? placeSymmetric(main, byKey, finalMatch, feedersOf, totalRounds, { boxW, boxH, cell, colPitch })
-      : placeHorizontal(main, feedersOf, totalRounds, { boxW, boxH, cell, colPitch });
-
-  const placedByKey = new Map(placed.map((p) => [p.m.key, p]));
-
-  const boxes: BracketBox[] = placed.map((p) => ({
-    key: p.m.key,
-    x: p.x,
-    y: p.y,
-    w: boxW,
-    h: boxH,
-    roundNo: p.m.roundNo,
-    side: p.side,
-  }));
-
-  // 優勝枠
-  const finalPlaced = placedByKey.get(finalMatch.key)!;
-  const champion: BracketBox =
-    options.orientation === 'symmetric'
-      ? {
-          key: CHAMPION_KEY,
-          x: finalPlaced.x,
-          y: finalPlaced.y + boxH + rowGap,
-          w: boxW,
-          h: boxH,
-          roundNo: totalRounds + 1,
-          side: 'center',
-        }
-      : {
-          key: CHAMPION_KEY,
-          x: finalPlaced.x + colPitch,
-          y: finalPlaced.y,
-          w: boxW,
-          h: boxH,
-          roundNo: totalRounds + 1,
-          side: 'center',
-        };
-
-  // 線
-  const lines: BracketLine[] = [];
-  for (const p of placed) {
-    if (p.m.nextMatchKey === null) continue;
-    const to = placedByKey.get(p.m.nextMatchKey);
-    if (!to) continue;
-    lines.push({
-      fromKey: p.m.key,
-      toKey: p.m.nextMatchKey,
-      points: connector(p, to, p.m.nextSlot, { boxW, boxH }),
-      accent: p.m.decided,
-    });
-  }
-  // 決勝 → 優勝
-  lines.push({
-    fromKey: finalMatch.key,
-    toKey: CHAMPION_KEY,
-    points: championConnector(finalPlaced, champion, options.orientation, { boxW, boxH }),
-    accent: finalMatch.decided,
-  });
-
-  // ラウンド列の X（見出し用）
-  const colByRound = new Map<number, number>();
-  for (const p of placed) {
-    if (p.side === 'right') continue; // 左側と中央の X を見出しに使う
-    if (!colByRound.has(p.m.roundNo)) colByRound.set(p.m.roundNo, p.x);
-  }
-  const roundColumns: BracketRoundColumn[] = [...colByRound.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([roundNo, x]) => ({ roundNo, x, centerX: x + boxW / 2 }));
-
-  const allBoxes = [...boxes, champion];
-  const width = Math.max(...allBoxes.map((b) => b.x + b.w));
-  const height = Math.max(...allBoxes.map((b) => b.y + b.h));
-
-  return { boxes, lines, champion, roundColumns, width, height };
+  return options.orientation === 'symmetric'
+    ? layoutSymmetric(main, finalMatch, R, colPitch, geo)
+    : layoutHorizontal(main, finalMatch, R, colPitch, geo);
 }
 
 interface Geo {
-  readonly boxW: number;
-  readonly boxH: number;
-  readonly cell: number;
-  readonly colPitch: number;
+  pillW: number;
+  pillH: number;
+  colGap: number;
+  inGap: number;
+  outGap: number;
 }
 
-/** 横型：ラウンド=列（左→右）、Y は feeder の中点 */
-function placeHorizontal(
-  main: readonly BracketLayoutMatch[],
-  feedersOf: Map<string, BracketLayoutMatch[]>,
-  totalRounds: number,
-  geo: Geo,
-): Placed[] {
-  const y = computeY(main, feedersOf, totalRounds, geo, (m) => m.roundNo === 1);
-  return main.map((m) => ({
-    m,
-    x: (m.roundNo - 1) * geo.colPitch,
-    y: y.get(m.key)!,
-    side: 'center' as BracketSide,
-  }));
-}
-
-/** 左右対称：左半分は左→中央、右半分は右→中央、決勝は中央 */
-function placeSymmetric(
-  main: readonly BracketLayoutMatch[],
-  byKey: Map<string, BracketLayoutMatch>,
-  finalMatch: BracketLayoutMatch,
-  feedersOf: Map<string, BracketLayoutMatch[]>,
-  totalRounds: number,
-  geo: Geo,
-): Placed[] {
-  // 各試合の side を決める：決勝へ入るときの nextSlot（a=左 / b=右）。決勝は中央。
-  const sideOf = new Map<string, BracketSide>();
-  sideOf.set(finalMatch.key, 'center');
-  for (const m of main) {
-    if (m.key === finalMatch.key) continue;
-    sideOf.set(m.key, traceSide(m, byKey, finalMatch.key));
-  }
-
-  const leftOnly = main.filter((m) => sideOf.get(m.key) === 'left');
-  const rightOnly = main.filter((m) => sideOf.get(m.key) === 'right');
-
-  // 1回戦の積み位置を side ごとに 0 始まりで割り振るための index
-  const leftY = computeY(leftOnly, feedersOf, totalRounds - 1, geo, (m) => m.roundNo === 1, leftOnly);
-  const rightY = computeY(rightOnly, feedersOf, totalRounds - 1, geo, (m) => m.roundNo === 1, rightOnly);
-
-  const centerColumn = totalRounds - 1; // 0 始まりの列index（左 R-1 列の次）
-  const totalColumns = 2 * totalRounds - 1;
-
-  const placed: Placed[] = [];
-  for (const m of leftOnly) {
-    placed.push({ m, x: (m.roundNo - 1) * geo.colPitch, y: leftY.get(m.key)!, side: 'left' });
-  }
-  for (const m of rightOnly) {
-    const col = totalColumns - 1 - (m.roundNo - 1);
-    placed.push({ m, x: col * geo.colPitch, y: rightY.get(m.key)!, side: 'right' });
-  }
-  // 決勝：両準決勝の中点
-  const semiFeeders = feedersOf.get(finalMatch.key) ?? [];
-  const semiYs = semiFeeders
-    .map((f) => (leftY.get(f.key) ?? rightY.get(f.key)))
-    .filter((v): v is number => v !== undefined);
-  const finalY = semiYs.length ? semiYs.reduce((a, b) => a + b, 0) / semiYs.length : 0;
-  placed.push({ m: finalMatch, x: centerColumn * geo.colPitch, y: finalY, side: 'center' });
-
-  return placed;
-}
-
-/** 決勝へ到達するときに通る nextSlot で左右を決める */
-function traceSide(
-  start: BracketLayoutMatch,
-  byKey: Map<string, BracketLayoutMatch>,
-  finalKey: string,
-): BracketSide {
-  let cur: BracketLayoutMatch | undefined = start;
-  const guard = new Set<string>();
-  while (cur && cur.nextMatchKey !== null) {
-    if (guard.has(cur.key)) break;
-    guard.add(cur.key);
-    if (cur.nextMatchKey === finalKey) {
-      return cur.nextSlot === 'b' ? 'right' : 'left';
-    }
-    cur = byKey.get(cur.nextMatchKey);
-  }
-  return 'left';
-}
-
-/**
- * Y 座標を feeder の中点で決める。
- * 1回戦（isFirst）は posInRound 順に 0,1,2… の index で cell ピッチに積む。
- * group を渡した場合はその集合内の posInRound 順で index を振る（左右分割用）。
- */
-function computeY(
-  matches: readonly BracketLayoutMatch[],
-  feedersOf: Map<string, BracketLayoutMatch[]>,
-  maxRound: number,
-  geo: Geo,
-  isFirst: (m: BracketLayoutMatch) => boolean,
-  group?: readonly BracketLayoutMatch[],
-): Map<string, number> {
+/** scope（完全二分ブラケット）内でピルの Y を決める。slot ピル＝その枠に入る子試合の中央。 */
+function computeY(scope: readonly BracketLayoutMatch[], geo: Geo): Map<string, number> {
   const y = new Map<string, number>();
-  const inScope = new Set((group ?? matches).map((m) => m.key));
+  const rounds = [...new Set(scope.map((m) => m.roundNo))].sort((a, b) => a - b);
+  const r1 = rounds[0]!;
+  const pitch = 2 * geo.pillH + geo.inGap + geo.outGap;
 
-  const firsts = matches.filter(isFirst).slice().sort((a, b) => a.posInRound - b.posInRound);
-  firsts.forEach((m, index) => y.set(m.key, index * geo.cell));
+  const r1matches = scope.filter((m) => m.roundNo === r1).sort((a, b) => a.posInRound - b.posInRound);
+  r1matches.forEach((m, i) => {
+    y.set(`${m.key}:a`, i * pitch);
+    y.set(`${m.key}:b`, i * pitch + geo.pillH + geo.inGap);
+  });
 
-  for (let round = 2; round <= maxRound; round++) {
-    const inRound = matches
-      .filter((m) => m.roundNo === round)
+  for (let ri = 1; ri < rounds.length; ri++) {
+    const r = rounds[ri]!;
+    const rmatches = scope.filter((m) => m.roundNo === r).sort((a, b) => a.posInRound - b.posInRound);
+    const children = scope
+      .filter((m) => m.roundNo === rounds[ri - 1])
       .sort((a, b) => a.posInRound - b.posInRound);
-    for (const m of inRound) {
-      const feeders = (feedersOf.get(m.key) ?? []).filter((f) => inScope.has(f.key));
-      const ys = feeders.map((f) => y.get(f.key)).filter((v): v is number => v !== undefined);
-      y.set(m.key, ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0);
-    }
+    rmatches.forEach((m, i) => {
+      const cmA = children[2 * i];
+      const cmB = children[2 * i + 1];
+      const yA = cmA ? (y.get(`${cmA.key}:a`)! + y.get(`${cmA.key}:b`)!) / 2 : 0;
+      const yB = cmB ? (y.get(`${cmB.key}:a`)! + y.get(`${cmB.key}:b`)!) / 2 : 0;
+      y.set(`${m.key}:a`, yA);
+      y.set(`${m.key}:b`, yB);
+    });
   }
   return y;
 }
 
-/** feeder → 親 の折れ線（該当スロットの行へ入る） */
-function connector(
-  from: Placed,
-  to: Placed,
-  slot: 'a' | 'b' | null,
-  geo: { boxW: number; boxH: number },
-): BracketPoint[] {
-  const fromCenterY = from.y + geo.boxH / 2;
-  const slotY = to.y + (slot === 'b' ? geo.boxH * 0.75 : geo.boxH * 0.25);
-
-  if (from.side === 'right') {
-    // 右側：自分の左端から出て、親の右端へ
-    const fromX = from.x;
-    const toX = to.x + geo.boxW;
-    const midX = (fromX + toX) / 2;
-    return [
-      { x: fromX, y: fromCenterY },
-      { x: midX, y: fromCenterY },
-      { x: midX, y: slotY },
-      { x: toX, y: slotY },
-    ];
-  }
-  // 左側・横型：自分の右端から出て、親の左端へ
-  const fromX = from.x + geo.boxW;
-  const toX = to.x;
-  const midX = (fromX + toX) / 2;
-  return [
-    { x: fromX, y: fromCenterY },
-    { x: midX, y: fromCenterY },
-    { x: midX, y: slotY },
-    { x: toX, y: slotY },
-  ];
+function center(p: XY, geo: Geo): XY {
+  return { x: p.x, y: p.y + geo.pillH / 2 };
 }
 
-function championConnector(
-  finalBox: Placed,
-  champion: BracketBox,
-  orientation: BracketLayoutOptions['orientation'],
-  geo: { boxW: number; boxH: number },
-): BracketPoint[] {
-  if (orientation === 'symmetric') {
-    // 決勝の下中央 → 優勝の上中央
-    const cx = finalBox.x + geo.boxW / 2;
-    return [
-      { x: cx, y: finalBox.y + geo.boxH },
-      { x: cx, y: champion.y },
-    ];
+/** 横型：左→右。2ピルを束ねて右の勝者ピルへ。 */
+function layoutHorizontal(
+  main: readonly BracketLayoutMatch[],
+  finalMatch: BracketLayoutMatch,
+  R: number,
+  colPitch: number,
+  geo: Geo,
+): BracketLayout {
+  const y = computeY(main, geo);
+  const pos = new Map<string, XY>(); // `${key}:${slot}` -> top-left
+  const pills: BracketPill[] = [];
+  for (const m of main) {
+    const x = (m.roundNo - 1) * colPitch;
+    for (const slot of ['a', 'b'] as const) {
+      const yy = y.get(`${m.key}:${slot}`)!;
+      pos.set(`${m.key}:${slot}`, { x, y: yy });
+      pills.push({ matchKey: m.key, slot, roundNo: m.roundNo, x, y: yy, w: geo.pillW, h: geo.pillH, side: 'center' });
+    }
   }
-  // 横型：決勝の右中央 → 優勝の左中央
-  const cy = finalBox.y + geo.boxH / 2;
-  return [
-    { x: finalBox.x + geo.boxW, y: cy },
-    { x: champion.x, y: champion.y + geo.boxH / 2 },
-  ];
+
+  // 優勝（決勝の右、決勝2ピルの中央）
+  const champX = R * colPitch;
+  const champY = (y.get(`${finalMatch.key}:a`)! + y.get(`${finalMatch.key}:b`)!) / 2;
+  const champion: BracketChampion = { x: champX, y: champY, w: geo.pillW, h: geo.pillH };
+
+  const connectors: BracketConnector[] = [];
+  for (const m of main) {
+    const parentCenter = parentPillCenter(m, pos, champion, R, geo, 'right');
+    connectors.push(bracketConnector(m, pos, parentCenter, geo, 'right'));
+  }
+
+  const width = champX + geo.pillW;
+  const height = Math.max(...pills.map((p) => p.y + p.h), champion.y + champion.h);
+  return { pills, connectors, champion, width, height };
 }
+
+/** 左右対称：左半分は左→中央、右半分は右→中央、決勝の2ピルは中央の両脇、優勝は中央。 */
+function layoutSymmetric(
+  main: readonly BracketLayoutMatch[],
+  finalMatch: BracketLayoutMatch,
+  R: number,
+  colPitch: number,
+  geo: Geo,
+): BracketLayout {
+  const nonFinal = main.filter((m) => m.roundNo < R);
+  const sideOf = (m: BracketLayoutMatch): BracketSide => {
+    const mc = main.filter((x) => x.roundNo === m.roundNo).length;
+    return m.posInRound < mc / 2 ? 'left' : 'right';
+  };
+  const left = nonFinal.filter((m) => sideOf(m) === 'left');
+  const right = nonFinal.filter((m) => sideOf(m) === 'right');
+  const leftY = computeY(left, geo);
+  const rightY = computeY(right, geo);
+
+  const pos = new Map<string, XY>();
+  const pills: BracketPill[] = [];
+
+  for (const m of left) {
+    const x = (m.roundNo - 1) * colPitch;
+    for (const slot of ['a', 'b'] as const) {
+      const yy = leftY.get(`${m.key}:${slot}`)!;
+      pos.set(`${m.key}:${slot}`, { x, y: yy });
+      pills.push({ matchKey: m.key, slot, roundNo: m.roundNo, x, y: yy, w: geo.pillW, h: geo.pillH, side: 'left' });
+    }
+  }
+  for (const m of right) {
+    const x = (2 * R - m.roundNo + 1) * colPitch;
+    for (const slot of ['a', 'b'] as const) {
+      const yy = rightY.get(`${m.key}:${slot}`)!;
+      pos.set(`${m.key}:${slot}`, { x, y: yy });
+      pills.push({ matchKey: m.key, slot, roundNo: m.roundNo, x, y: yy, w: geo.pillW, h: geo.pillH, side: 'right' });
+    }
+  }
+
+  // 決勝の2ピル：左準決勝の勝者（左の finalist）と右準決勝の勝者（右の finalist）
+  const leftSF = left.filter((m) => m.roundNo === R - 1).sort((a, b) => a.posInRound - b.posInRound)[0];
+  const rightSF = right.filter((m) => m.roundNo === R - 1).sort((a, b) => a.posInRound - b.posInRound)[0];
+  const leftFinalistY = leftSF ? (leftY.get(`${leftSF.key}:a`)! + leftY.get(`${leftSF.key}:b`)!) / 2 : 0;
+  const rightFinalistY = rightSF ? (rightY.get(`${rightSF.key}:a`)! + rightY.get(`${rightSF.key}:b`)!) / 2 : 0;
+  const leftFinalistX = (R - 1) * colPitch;
+  const rightFinalistX = (R + 1) * colPitch;
+  pos.set(`${finalMatch.key}:a`, { x: leftFinalistX, y: leftFinalistY });
+  pos.set(`${finalMatch.key}:b`, { x: rightFinalistX, y: rightFinalistY });
+  pills.push({ matchKey: finalMatch.key, slot: 'a', roundNo: R, x: leftFinalistX, y: leftFinalistY, w: geo.pillW, h: geo.pillH, side: 'left' });
+  pills.push({ matchKey: finalMatch.key, slot: 'b', roundNo: R, x: rightFinalistX, y: rightFinalistY, w: geo.pillW, h: geo.pillH, side: 'right' });
+
+  // 優勝（中央、決勝2ピルの中央）
+  const champX = R * colPitch;
+  const champY = (leftFinalistY + rightFinalistY) / 2;
+  const champion: BracketChampion = { x: champX, y: champY, w: geo.pillW, h: geo.pillH };
+
+  const connectors: BracketConnector[] = [];
+  // 左側の試合（準決勝までは右向きに束ねて親へ、準決勝は finalist-left へ）
+  for (const m of left) {
+    const parentCenter = parentPillCenter(m, pos, champion, R, geo, 'right');
+    connectors.push(bracketConnector(m, pos, parentCenter, geo, 'right'));
+  }
+  for (const m of right) {
+    const parentCenter = parentPillCenter(m, pos, champion, R, geo, 'left');
+    connectors.push(bracketConnector(m, pos, parentCenter, geo, 'left'));
+  }
+  // 決勝 → 優勝（左右から中央へ）
+  connectors.push(finalToChampion(finalMatch, pos, champion, geo));
+
+  const width = Math.max(...pills.map((p) => p.x + p.w), champion.x + champion.w);
+  const height = Math.max(...pills.map((p) => p.y + p.h), champion.y + champion.h);
+  return { pills, connectors, champion, width, height };
+}
+
+/** 試合 m の勝者が入る親ピルの中央座標 */
+function parentPillCenter(
+  m: BracketLayoutMatch,
+  pos: Map<string, XY>,
+  champion: BracketChampion,
+  R: number,
+  geo: Geo,
+  dir: 'left' | 'right',
+): XY {
+  if (m.roundNo === R) {
+    return { x: champion.x + (dir === 'right' ? 0 : geo.pillW), y: champion.y + geo.pillH / 2 };
+  }
+  const parentKey = m.nextMatchKey;
+  const slot = m.nextSlot ?? 'a';
+  const pp = parentKey ? pos.get(`${parentKey}:${slot}`) : undefined;
+  if (!pp) {
+    // 親が未配置（通常は起きない）→ 自分の中央を返す
+    const self = pos.get(`${m.key}:a`)!;
+    return center(self, geo);
+  }
+  return { x: pp.x + (dir === 'right' ? 0 : geo.pillW), y: pp.y + geo.pillH / 2 };
+}
+
+/** 2ピルを縦バーで束ね、勝者側＋onward を親ピルへ伸ばす折れ線 */
+function bracketConnector(
+  m: BracketLayoutMatch,
+  pos: Map<string, XY>,
+  parentCenter: XY,
+  geo: Geo,
+  dir: 'left' | 'right',
+): BracketConnector {
+  const a = pos.get(`${m.key}:a`)!;
+  const b = pos.get(`${m.key}:b`)!;
+  const ay = a.y + geo.pillH / 2;
+  const by = b.y + geo.pillH / 2;
+  const edge = (p: XY) => (dir === 'right' ? p.x + geo.pillW : p.x);
+  const barX = dir === 'right' ? a.x + geo.pillW + geo.colGap / 2 : a.x - geo.colGap / 2;
+
+  const segments: BracketConnectorSeg[] = [
+    { kind: 'a', points: [{ x: edge(a), y: ay }, { x: barX, y: ay }] },
+    { kind: 'b', points: [{ x: edge(b), y: by }, { x: barX, y: by }] },
+    { kind: 'bar', points: [{ x: barX, y: ay }, { x: barX, y: by }] },
+    { kind: 'onward', points: [{ x: barX, y: parentCenter.y }, { x: parentCenter.x, y: parentCenter.y }] },
+  ];
+  return { matchKey: m.key, decided: m.decided, winnerSlot: m.winnerSlot, toChampion: false, segments };
+}
+
+/** 決勝の左右2ピル → 中央の優勝 */
+function finalToChampion(
+  finalMatch: BracketLayoutMatch,
+  pos: Map<string, XY>,
+  champion: BracketChampion,
+  geo: Geo,
+): BracketConnector {
+  const a = pos.get(`${finalMatch.key}:a`)!; // 左
+  const b = pos.get(`${finalMatch.key}:b`)!; // 右
+  const ay = a.y + geo.pillH / 2;
+  const by = b.y + geo.pillH / 2;
+  const cy = champion.y + geo.pillH / 2;
+  const segments: BracketConnectorSeg[] = [
+    {
+      kind: 'a',
+      points: [
+        { x: a.x + geo.pillW, y: ay },
+        { x: champion.x, y: cy },
+      ],
+    },
+    {
+      kind: 'b',
+      points: [
+        { x: b.x, y: by },
+        { x: champion.x + geo.pillW, y: cy },
+      ],
+    },
+  ];
+  return { matchKey: finalMatch.key, decided: finalMatch.decided, winnerSlot: finalMatch.winnerSlot, toChampion: true, segments };
+}
+
+export { CHAMPION_KEY };

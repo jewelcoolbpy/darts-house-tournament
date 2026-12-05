@@ -27,7 +27,7 @@ export default function GroupsPage() {
         options={snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` }))}
       />
 
-      {/* ロビン表：2段セル（上=記号、下=スコア）。塗りつぶし=対戦なし、斜線=自分 */}
+      {/* ロビン表：2段セル（上=記号、下=スコア）。斜線=自分・対戦なし */}
       <section className="-mx-4 overflow-x-auto px-4" tabIndex={0} role="group" aria-label="ロビン表（横スクロール）">
         <table className="w-full border-collapse text-center">
           <thead>
@@ -120,7 +120,7 @@ function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match |
           className="block h-full w-full"
           style={{
             backgroundImage:
-              'linear-gradient(to top left, transparent calc(50% - 0.5px), var(--border) 50%, transparent calc(50% + 0.5px))',
+              'repeating-linear-gradient(135deg, var(--border) 0, var(--border) 1px, transparent 1px, transparent 6px)',
           }}
           aria-hidden
         />
@@ -128,8 +128,19 @@ function Cell({ self, match, rowId, highlight }: { self: boolean; match: Match |
     );
   }
   if (!match) {
-    // 対戦なし＝塗りつぶし（記号なし）。×は使わない
-    return <td className={cx(base, size, 'bg-surface')} aria-label={t.groups.excluded} />;
+    // 対戦なし＝斜線（記号なし）。×は使わない
+    return (
+      <td className={cx(base, size)} aria-label={t.groups.excluded}>
+        <span
+          className="block h-full w-full"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(135deg, var(--border-subtle) 0, var(--border-subtle) 1px, transparent 1px, transparent 6px)',
+          }}
+          aria-hidden
+        />
+      </td>
+    );
   }
   const hl = highlight ? 'bg-[var(--accent-bg)]' : '';
   if (match.state === 'completed') {
