@@ -33,13 +33,17 @@ export default function GroupsPage() {
         className="max-w-[200px]"
       />
 
-      {/* 星取表：白いカードに収め、順位表と同じコンテンツ幅。テーブルはカード内でスクロール */}
-      <section className="rounded-[var(--radius-card)] bg-surface p-2 shadow-[var(--shadow-card)]">
-        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="星取表（横スクロール）">
-          <table className="border-collapse border border-line text-center">
+      {/* 星取表：背景なし・表だけ・外周は角丸。列は最大幅（w-full） */}
+      <section
+        className="overflow-x-auto rounded-[var(--radius-card)] border border-line"
+        tabIndex={0}
+        role="group"
+        aria-label="星取表（横スクロール）"
+      >
+        <table className="w-full border-collapse text-center">
           <thead>
             <tr>
-              <th className="sticky left-0 z-10 border border-line bg-surface p-0" />
+              <th className="sticky left-0 z-10 border border-line bg-canvas p-0" />
               {seats.map((_, i) => (
                 <th key={i} className="tnum border border-line p-1 text-[11px] font-medium text-muted">
                   {i + 1}
@@ -69,7 +73,7 @@ export default function GroupsPage() {
                   <th
                     scope="row"
                     className={cx(
-                      'sticky left-0 z-10 w-[60px] min-w-[60px] border border-line bg-surface px-1 py-1 text-center align-middle',
+                      'sticky left-0 z-10 w-[60px] min-w-[60px] border border-line bg-canvas px-1 py-1 text-center align-middle',
                       mineRow && 'bg-[var(--accent-bg)]',
                     )}
                   >
@@ -100,8 +104,7 @@ export default function GroupsPage() {
               );
             })}
           </tbody>
-          </table>
-        </div>
+        </table>
       </section>
 
       {/* 順位表（白いカード） */}
