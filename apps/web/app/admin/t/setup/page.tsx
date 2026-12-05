@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Stepper } from '@/components/ui/stepper';
-import { Toast } from '@/components/ui/toast';
 import { WizardSteps } from '@/components/ui/wizard-steps';
+import { saveConfig } from '@/lib/setup-store';
 import { createRng, shuffle } from '@darts/domain';
 import { t } from '@/lib/messages';
 
@@ -55,6 +56,17 @@ export default function SetupPage() {
   const [assign, setAssign] = useState<Record<number, number>>({}); // pairIndex -> robinIndex
   const [seed, setSeed] = useState(1);
   const [done, setDone] = useState(false);
+
+  const finish = () => {
+    saveConfig({
+      boards,
+      teamType: Number(teamType) as 1 | 2 | 3,
+      blocks,
+      pairs: pairs.map((p) => ({ players: p.players, rt: p.rt.map((r) => (r.trim() === '' ? null : Number(r))) })),
+      assignment: assign,
+    });
+    setDone(true);
+  };
 
   const robinCapacity = blocks.reduce((s, b) => s + b.robins * b.teams, 0);
   const robinAdvance = blocks.reduce((s, b) => s + b.robins * b.advance, 0);
@@ -224,7 +236,7 @@ export default function SetupPage() {
               {t.admin.setup.unassigned}：{pairs.length - Object.keys(assign).length}
             </p>
           )}
-          <Button variant="primary" size="lg" className="w-full" onClick={() => setDone(true)}>
+          <Button variant="primary" size="lg" className="w-full" onClick={finish}>
             {t.admin.setup.finish}
           </Button>
         </section>
@@ -244,7 +256,16 @@ export default function SetupPage() {
         )}
       </div>
 
-      {done && <Toast message={t.admin.setup.finished} onDone={() => setDone(false)} />}
+      {done && (
+        <section className="rounded-[var(--radius-md)] border border-line-subtle p-5">
+          <p className="text-[15px] font-semibold text-accent-text">{t.admin.setup.finished}</p>
+          <Link href={{ pathname: '/t/groups/', query: { s: 'demo' } }} className="mt-3 block">
+            <Button variant="primary" size="lg" className="w-full">
+              {t.admin.setup.view}
+            </Button>
+          </Link>
+        </section>
+      )}
     </div>
   );
 }

@@ -22,6 +22,7 @@ import {
   type StandingRow,
   type TeamId,
 } from '@darts/domain';
+import type { SetupConfig } from './setup-store';
 
 export type MatchState = 'pending' | 'called' | 'in_progress' | 'completed' | 'walkover';
 
@@ -74,6 +75,7 @@ export interface Group {
   teamIds: TeamId[];
   standings: StandingRow[];
   cell: (rowTeam: TeamId, colTeam: TeamId) => Match | null;
+  advance?: number;
 }
 
 export interface Board {
@@ -382,7 +384,7 @@ export function getSnapshot(): Snapshot {
           (m.teamAId === rowTeam && m.teamBId === colTeam) ||
           (m.teamAId === colTeam && m.teamBId === rowTeam),
       ) ?? null;
-    return { name: b.name, teamIds: b.teamIds, standings, cell };
+    return { name: b.name, teamIds: b.teamIds, standings, cell, advance: 2 };
   });
 
   // 決勝トーナメントは「予選を全部消化した想定」の順位から作る（途中の同順位でシードが失敗しないように）。
@@ -484,4 +486,134 @@ export function getSnapshot(): Snapshot {
     legsToWin: TARGET,
   };
   return cached;
+}
+
+
+/**
+ * 大会作成ウィザードの確定内容から Snapshot を組み立てる（デモ・予選前の状態）。
+ * ロビン（複合）ごとにペアを並べ、総当たりの試合と進行表を作る。結果は未入力。
+ */
+export function buildFromConfig(cfg: SetupConfig): Snapshot {
+  const robins: { name: string; advance: number }[] = [];
+  let ri = 0;
+  for (const b of cfg.blocks) {
+    for (let r = 0; r < b.robins; r++) {
+      robins.push({ name: String.fromCharCode(65 + ri), advance: b.advance });
+      ri += 1;
+    }
+  }
+
+  const teamsList: Team[] = [];
+  const nameById = new Map<TeamId, string>();
+  const groupTeamIds = new Map<number, TeamId[]>();
+  cfg.pairs.forEach((pair, pi) => {
+    const robinIndex = cfg.assignment[pi];
+    if (robinIndex === undefined || robinIndex < 0 || robinIndex >= robins.length) return;
+    const id = `p${pi}`;
+    const nm = pair.players.map((x) => x.trim()).filter(Boolean).join(' / ') || `チーム${pi + 1}`;
+    teamsList.push({ id, entryNo: pi + 1, name: nm, groupName: robins[robinIndex]!.name });
+    nameById.set(id, nm);
+    const arr = groupTeamIds.get(robinIndex) ?? [];
+    arr.push(id);
+    groupTeamIds.set(robinIndex, arr);
+  });
+  const teamName = (id: TeamId | null): string => (id ? (nameById.get(id) ?? '—') : '勝者待ち');
+
+  // ロビンごとに総当たりの試合（未消化）
+  const perGroup = robins.map((_, idx) => {
+    const ids = groupTeamIds.get(idx) ?? [];
+    if (ids.length < 2) return { ids, rounds: [] as (readonly [number, number])[][] };
+    const pairs = buildPairs(ids.length, ids.length - 1, createRng(1000 + idx), { shuffleSeats: false });
+    return { ids, rounds: buildRounds(ids.length, pairs) };
+  });
+  const maxRounds = perGroup.reduce((m, g) => Math.max(m, g.rounds.length), 0);
+  const matches: Match[] = [];
+  let seq = 0;
+  for (let r = 0; r < maxRounds; r++) {
+    perGroup.forEach((g, idx) => {
+      for (const [sa, sb] of g.rounds[r] ?? []) {
+        const a = g.ids[sa];
+        const b = g.ids[sb];
+        if (!a || !b) continue;
+        seq += 1;
+        matches.push({
+          id: `m-${seq}`,
+          seqNo: seq,
+          phase: 'group',
+          groupName: robins[idx]!.name,
+          roundLabel: `第${r + 1}巡`,
+          teamAId: a,
+          teamBId: b,
+          teamA: teamName(a),
+          teamB: teamName(b),
+          legsA: null,
+          legsB: null,
+          winnerTeamId: null,
+          state: 'pending',
+          boardName: null,
+          round: null,
+          plannedAt: null,
+        });
+      }
+    });
+  }
+
+  const boardCount = Math.max(1, cfg.boards);
+  const tt = buildTimetable(
+    matches.map((m) => ({ id: m.id, teamA: m.teamAId ?? '', teamB: m.teamBId ?? '', groupId: m.groupName })),
+    Array.from({ length: boardCount }, (_, i) => ({ id: `board-${i + 1}`, groupIds: null })),
+    { startAt: Date.UTC(2026, 11, 6, 19, 30), minutesPerMatch: 12 },
+  );
+  const slotByMatch = new Map(tt.slots.map((slot) => [slot.matchId, slot]));
+  for (const m of matches) {
+    const slot = slotByMatch.get(m.id);
+    if (slot) {
+      m.round = slot.round;
+      m.plannedAt = fmtTime(slot.plannedStartAt);
+      m.roundLabel = `第${slot.round}巡`;
+      m.boardName = `${slot.boardId.replace('board-', '')}番台`;
+    }
+  }
+  matches.sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || (a.boardName ?? '').localeCompare(b.boardName ?? ''));
+
+  const groups: Group[] = robins
+    .map((rb, idx) => {
+      const ids = groupTeamIds.get(idx) ?? [];
+      const standings = computeStandings(ids, [], toCriteria(DEFAULT_TIEBREAKERS), []);
+      const cell = (rowTeam: TeamId, colTeam: TeamId): Match | null =>
+        matches.find(
+          (m) =>
+            m.phase === 'group' &&
+            m.groupName === rb.name &&
+            ((m.teamAId === rowTeam && m.teamBId === colTeam) || (m.teamAId === colTeam && m.teamBId === rowTeam)),
+        ) ?? null;
+      return { name: rb.name, teamIds: ids, standings, cell, advance: rb.advance };
+    })
+    .filter((g) => g.teamIds.length > 0);
+
+  const seedLabelById = new Map<TeamId, string>();
+  groups.forEach((g) => g.teamIds.forEach((id, i) => seedLabelById.set(id, `${g.name}${i + 1}`)));
+  const seedLabel = (id: TeamId | null): string => (id ? (seedLabelById.get(id) ?? '') : '');
+
+  return {
+    tournamentName: '新しい大会',
+    statusLabel: '作成済み・予選前',
+    notice: '組み合わせを確定しました。試合開始までお待ちください。',
+    slug: 'demo',
+    updatedAt: fmtTime(tt.slots[0]?.plannedStartAt ?? Date.UTC(2026, 11, 6, 19, 30)),
+    playedCount: 0,
+    totalCount: matches.length,
+    boards: Array.from({ length: boardCount }, (_, i) => ({ id: `board-${i + 1}`, name: `${i + 1}番台`, current: null, elapsedMin: null })),
+    teams: teamsList,
+    teamName,
+    groups,
+    matches,
+    bracket: [],
+    bracket16: [],
+    seedLabel,
+    timetableRounds: tt.rounds,
+    endAt: fmtTime(tt.endAt),
+    myTeamId: teamsList[0]?.id ?? '',
+    legsToWin: 2,
+  };
 }

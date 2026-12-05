@@ -7,12 +7,13 @@ import { Sheet } from '@/components/ui/sheet';
 import { Toast } from '@/components/ui/toast';
 import { cx } from '@/lib/cx';
 import { t } from '@/lib/messages';
-import { getSnapshot, type Match } from '@/lib/demo';
+import { type Match } from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 
 type Side = 'a' | 'b';
 
 function ReportInner() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   const matchId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('m') : null;
   const all = useMemo(() => [...snap.matches, ...snap.bracket], [snap]);
   const match: Match =

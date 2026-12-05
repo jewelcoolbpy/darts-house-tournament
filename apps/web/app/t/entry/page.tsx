@@ -4,13 +4,14 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Toast } from '@/components/ui/toast';
-import { getSnapshot } from '@/lib/demo';
+import {} from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 import { t } from '@/lib/messages';
 
 type TeamType = 1 | 2 | 3;
 
 export default function EntryPage() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   // デモ：チーム編成はダブルス前提（本番は大会設定から渡す）
   const teamType: TeamType = 2;
 

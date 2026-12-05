@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Score } from '@/components/ui/score';
 import { StateLabel } from '@/components/ui/match-state';
 import { t } from '@/lib/messages';
-import { getSnapshot } from '@/lib/demo';
+import {} from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 
 export default function MePage() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   const myId = snap.myTeamId;
   const all = [...snap.matches, ...snap.bracket];
   const mine = all.filter((m) => m.teamAId === myId || m.teamBId === myId);

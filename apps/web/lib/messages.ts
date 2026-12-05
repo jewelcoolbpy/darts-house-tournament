@@ -63,6 +63,7 @@ export const t = {
     fitAll: '全体を表示',
     fitReset: '元の大きさ',
     scrollHint: 'トーナメント表（横スクロール）',
+    beforeKnockout: '予選が終わると、ここに決勝トーナメント表が表示されます',
     detail: { round: 'ラウンド', seq: '試合番号', board: 'ボード', planned: '予定時刻', result: '結果', tbd: '対戦相手が決まっていません' },
   },
   report: {
@@ -121,6 +122,7 @@ export const t = {
       unassigned: '未割当',
       finish: 'この内容で確定する',
       finished: '大会を作成しました（デモ）',
+      view: '作成した大会を見る',
     },
     timetable: {
       title: '台数と進行表',

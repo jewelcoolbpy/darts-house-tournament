@@ -6,7 +6,8 @@ import { Score } from '@/components/ui/score';
 import { Segmented } from '@/components/ui/segmented';
 import { StateLabel } from '@/components/ui/match-state';
 import { t } from '@/lib/messages';
-import { getSnapshot, type Match, type MatchState } from '@/lib/demo';
+import { type Match, type MatchState } from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 
 const SECTIONS: { key: MatchState | 'upcoming'; label: string; states: MatchState[] }[] = [
   { key: 'in_progress', label: t.matches.in_progress, states: ['in_progress'] },
@@ -16,7 +17,7 @@ const SECTIONS: { key: MatchState | 'upcoming'; label: string; states: MatchStat
 ];
 
 export default function MatchesPage() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   const myId = snap.myTeamId;
   const KNOCKOUT = '__ko__';
   const tabs = [...snap.groups.map((g) => ({ value: g.name, label: `${g.name}組` })), { value: KNOCKOUT, label: t.bracket.title }];

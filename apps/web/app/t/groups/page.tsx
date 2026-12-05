@@ -5,16 +5,17 @@ import { useState } from 'react';
 import { Segmented } from '@/components/ui/segmented';
 import { cx } from '@/lib/cx';
 import { t } from '@/lib/messages';
-import { getSnapshot, type Match } from '@/lib/demo';
+import { type Match } from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 
 export default function GroupsPage() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   const [active, setActive] = useState(snap.groups[0]?.name ?? 'A');
   const group = snap.groups.find((g) => g.name === active) ?? snap.groups[0];
   if (!group) return null;
   const seats = group.teamIds;
   const myId = snap.myTeamId;
-  const advanceCount = 2;
+  const advanceCount = group.advance ?? 2;
   const standBy = new Map(group.standings.map((row) => [row.teamId, row]));
 
   return (

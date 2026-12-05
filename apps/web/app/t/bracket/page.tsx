@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 
 import { BracketView } from '@/components/bracket/bracket-view';
-import { getSnapshot } from '@/lib/demo';
+import {} from '@/lib/demo';
+import { useSnapshot } from '@/lib/use-snapshot';
 import { t } from '@/lib/messages';
 
 export default function BracketPage() {
-  const snap = getSnapshot();
+  const snap = useSnapshot();
   // ?b=16 で 16チーム・BYE 2 のサンプルを表示（確認用）
   const [sample16, setSample16] = useState(false);
   useEffect(() => {
@@ -21,7 +22,11 @@ export default function BracketPage() {
   return (
     <div className="flex flex-col gap-5">
       <h1 className="text-[20px] font-semibold text-fg">{t.bracket.title}</h1>
-      <BracketView nodes={nodes} myTeamId={myId} slug={snap.slug} />
+      {nodes.length === 0 ? (
+        <p className="py-10 text-center text-[15px] text-muted">{t.bracket.beforeKnockout}</p>
+      ) : (
+        <BracketView nodes={nodes} myTeamId={myId} slug={snap.slug} />
+      )}
     </div>
   );
 }
