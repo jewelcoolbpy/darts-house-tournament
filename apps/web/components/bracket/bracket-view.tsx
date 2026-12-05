@@ -271,7 +271,7 @@ export function BracketView({
           {/* 優勝 */}
           {layout.champion && (
             <div
-              className="absolute flex items-center justify-center rounded-full border px-3"
+              className="absolute flex items-center justify-center rounded-[7px] border px-3"
               style={{
                 left: layout.champion.x,
                 top: layout.champion.y + HEAD_H,
@@ -373,7 +373,7 @@ function Pill({
     <button
       type="button"
       onClick={onSelect}
-      className={cx('flex items-center gap-1.5 rounded-full border bg-surface px-3 text-left', fullWidth ? 'relative w-full' : 'absolute')}
+      className={cx('flex items-center gap-1.5 rounded-[7px] border bg-surface px-3 text-left', fullWidth ? 'relative w-full' : 'absolute')}
       style={{
         ...(fullWidth ? {} : { left: x, top: y, width: PILL_W }),
         height: PILL_H,
