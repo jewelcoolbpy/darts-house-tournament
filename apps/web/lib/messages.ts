@@ -117,8 +117,11 @@ export const t = {
       pairsCount: (n: number, need: number) => `${n} / ${need} ペア`,
       // 2-2
       assignLead: 'ロビンへ割り当て',
-      random: 'ランダムに割り当て',
+      random: 'ランダム',
+      balance: 'Rtで均等割り',
       clear: 'クリア',
+      dndHint: 'チップをロビンへドラッグして手動で割り当てできます',
+      dropHere: 'ここにドロップ',
       unassigned: '未割当',
       finish: 'この内容で確定する',
       finished: '大会を作成しました（デモ）',

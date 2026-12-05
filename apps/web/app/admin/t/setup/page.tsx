@@ -1,13 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Stepper } from '@/components/ui/stepper';
 import { WizardSteps } from '@/components/ui/wizard-steps';
 import { saveConfig } from '@/lib/setup-store';
+import { PUBLIC_URL } from '@/lib/site.config';
+import { cx } from '@/lib/cx';
 import { createRng, shuffle } from '@darts/domain';
 import { t } from '@/lib/messages';
 
@@ -56,6 +59,12 @@ export default function SetupPage() {
   const [assign, setAssign] = useState<Record<number, number>>({}); // pairIndex -> robinIndex
   const [seed, setSeed] = useState(1);
   const [done, setDone] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  const entryUrl = `${PUBLIC_URL}t/entry/?s=demo`;
+  useEffect(() => {
+    if (!done) return;
+    void QRCode.toDataURL(entryUrl, { margin: 1, width: 240, color: { dark: '#0b0b0b', light: '#ffffff' } }).then(setQr);
+  }, [done, entryUrl]);
 
   const finish = () => {
     saveConfig({
@@ -115,6 +124,38 @@ export default function SetupPage() {
     setAssign(next);
     setSeed((s) => s + 1);
   };
+
+  const pairRt = (p: Pair) => p.rt.reduce((acc, r) => acc + (Number(r) || 0), 0);
+
+  // Rt で各ロビンの合計が均等になるよう配分（Rt降順→合計が最小のロビンへ）
+  const balanceAssign = () => {
+    const totals = robins.map(() => 0);
+    const counts = robins.map(() => 0);
+    const next: Record<number, number> = {};
+    const order = pairs.map((_, i) => i).sort((a, b) => pairRt(pairs[b]!) - pairRt(pairs[a]!));
+    for (const pi of order) {
+      let best = -1;
+      for (let ri = 0; ri < robins.length; ri++) {
+        if (counts[ri]! >= robins[ri]!.capacity) continue;
+        if (best < 0 || totals[ri]! < totals[best]!) best = ri;
+      }
+      if (best < 0) break;
+      next[pi] = best;
+      totals[best]! += pairRt(pairs[pi]!);
+      counts[best]! += 1;
+    }
+    setAssign(next);
+  };
+
+  const assignTo = (pi: number, ri: number | null) =>
+    setAssign((prev) => {
+      const n = { ...prev };
+      if (ri === null) delete n[pi];
+      else n[pi] = ri;
+      return n;
+    });
+
+  const robinTotalRt = (ri: number) => pairs.reduce((acc, p, pi) => acc + (assign[pi] === ri ? pairRt(p) : 0), 0);
 
   const pairLabel = (p: Pair) => p.players.map((x) => x.trim()).filter(Boolean).join(' / ') || '（未入力）';
 
@@ -197,45 +238,58 @@ export default function SetupPage() {
 
       {step === 3 && (
         <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[14px] text-muted">{t.admin.setup.assignLead}</p>
-            <div className="flex gap-2">
-              <Button variant="secondary" size="md" onClick={() => setAssign({})}>
-                {t.admin.setup.clear}
-              </Button>
-              <Button variant="primary" size="md" onClick={randomAssign}>
-                {t.admin.setup.random}
-              </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="md" onClick={() => setAssign({})}>{t.admin.setup.clear}</Button>
+              <Button variant="secondary" size="md" onClick={randomAssign}>{t.admin.setup.random}</Button>
+              <Button variant="primary" size="md" onClick={balanceAssign}>{t.admin.setup.balance}</Button>
             </div>
           </div>
+          <p className="text-[12px] text-muted">{t.admin.setup.dndHint}</p>
+
+          {/* 未割当 */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); const pi = Number(e.dataTransfer.getData('text/plain')); if (!Number.isNaN(pi)) assignTo(pi, null); }}
+            className="rounded-[var(--radius-md)] border border-dashed border-line p-3"
+          >
+            <p className="mb-2 text-[13px] font-medium text-muted">{t.admin.setup.unassigned}（{pairs.filter((_, pi) => assign[pi] === undefined).length}）</p>
+            <div className="flex flex-wrap gap-2">
+              {pairs.map((p, pi) => (assign[pi] === undefined ? <Chip key={pi} pi={pi} label={pairLabel(p)} rt={pairRt(p)} /> : null))}
+            </div>
+          </div>
+
+          {/* ロビン */}
           <div className="grid gap-3 md:grid-cols-2">
             {robins.map((r, ri) => {
-              const members = pairs.filter((_, pi) => assign[pi] === ri);
+              const members = pairs.map((p, pi) => ({ p, pi })).filter(({ pi }) => assign[pi] === ri);
+              const over = members.length > r.capacity;
               return (
-                <div key={r.name} className="rounded-[var(--radius-md)] border border-line-subtle p-3">
+                <div
+                  key={r.name}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => { e.preventDefault(); const pi = Number(e.dataTransfer.getData('text/plain')); if (!Number.isNaN(pi)) assignTo(pi, ri); }}
+                  className="rounded-[var(--radius-md)] border border-line-subtle p-3"
+                >
                   <p className="mb-2 text-[14px] font-semibold text-fg">
-                    {r.name}組 <span className="text-[12px] font-normal text-muted">（{members.length}/{r.capacity}・上位{r.advance}進出）</span>
+                    {r.name}組{' '}
+                    <span className={cx('text-[12px] font-normal', over ? 'text-danger-text' : 'text-muted')}>
+                      （{members.length}/{r.capacity}・上位{r.advance}進出・Rt{robinTotalRt(ri)}）
+                    </span>
                   </p>
-                  <ul className="flex flex-col gap-1">
+                  <div className="flex flex-wrap gap-2">
                     {members.length === 0 ? (
-                      <li className="text-[12px] text-muted">—</li>
+                      <span className="text-[12px] text-muted">{t.admin.setup.dropHere}</span>
                     ) : (
-                      members.map((m, k) => (
-                        <li key={k} className="clip text-[13px] text-fg">
-                          {pairLabel(m)}
-                        </li>
-                      ))
+                      members.map(({ p, pi }) => <Chip key={pi} pi={pi} label={pairLabel(p)} rt={pairRt(p)} />)
                     )}
-                  </ul>
+                  </div>
                 </div>
               );
             })}
           </div>
-          {Object.keys(assign).length < pairs.length && (
-            <p className="tnum text-[13px] text-muted">
-              {t.admin.setup.unassigned}：{pairs.length - Object.keys(assign).length}
-            </p>
-          )}
+
           <Button variant="primary" size="lg" className="w-full" onClick={finish}>
             {t.admin.setup.finish}
           </Button>
@@ -259,7 +313,18 @@ export default function SetupPage() {
       {done && (
         <section className="rounded-[var(--radius-md)] border border-line-subtle p-5">
           <p className="text-[15px] font-semibold text-accent-text">{t.admin.setup.finished}</p>
-          <Link href={{ pathname: '/t/groups/', query: { s: 'demo' } }} className="mt-3 block">
+          <p className="mt-1 text-[13px] text-muted">{t.admin.groups.qrTitle}</p>
+          <div className="mt-4 flex items-center gap-5">
+            {qr && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={qr} alt="受付エントリーのQRコード" width={150} height={150} className="rounded-[var(--radius-sm)] bg-white p-2" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] text-muted">{t.admin.groups.urlLabel}</p>
+              <p className="mt-1 break-all text-[13px] text-fg">{entryUrl}</p>
+            </div>
+          </div>
+          <Link href={{ pathname: '/t/groups/', query: { s: 'demo' } }} className="mt-4 block">
             <Button variant="primary" size="lg" className="w-full">
               {t.admin.setup.view}
             </Button>
@@ -267,6 +332,19 @@ export default function SetupPage() {
         </section>
       )}
     </div>
+  );
+}
+
+function Chip({ pi, label, rt }: { pi: number; label: string; rt: number }) {
+  return (
+    <span
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData('text/plain', String(pi))}
+      className="inline-flex cursor-grab items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[12px] text-fg active:cursor-grabbing"
+    >
+      <span className="clip max-w-[140px]">{label}</span>
+      {rt > 0 && <span className="tnum text-[10px] text-muted">Rt{rt}</span>}
+    </span>
   );
 }
 
