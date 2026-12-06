@@ -83,6 +83,21 @@ export const t = {
   },
   screen: { live: '進行状況', boards: 'ボード', nextUp: '次に呼ばれる試合', standings: '順位' },
   admin: {
+    entries: {
+      title: 'エントリー・支払い',
+      lead: '一覧から直接チェックできます（詳細画面への移動は不要）',
+      total: '登録',
+      entered: 'エントリー済み',
+      unconfirmed: '未確定',
+      paid: '支払い済み',
+      unpaid: '未払い',
+      filter: '絞り込み',
+      all: 'すべて',
+      head: { name: '名前', rt: 'Rt', affiliation: '所属', entry: 'エントリー', pay: '支払い' },
+      add: '当日追加',
+      none: '該当するエントリーはありません',
+      cancelled: 'キャンセル',
+    },
     setup: {
       title: '大会をつくる',
       steps: ['人数・台数', 'ロビン編成', 'ペア入力', '割当て'],

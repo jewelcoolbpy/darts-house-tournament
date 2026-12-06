@@ -17,6 +17,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <Link href={{ pathname: '/admin/t/setup/', query: { id: 'demo' } }} className="hover:text-fg">
               大会をつくる
             </Link>
+            <Link href={{ pathname: '/admin/t/entries/', query: { id: 'demo' } }} className="hover:text-fg">
+              エントリー
+            </Link>
             <Link href={{ pathname: '/admin/t/groups/', query: { id: 'demo' } }} className="hover:text-fg">
               組とロビン
             </Link>
