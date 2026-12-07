@@ -437,16 +437,24 @@ export function getSnapshot(): Snapshot {
     seedLabelById,
   });
 
-  // サンプル（16枠・BYE 2）：BYE の表示と未確定の勝ち上がりを確認するための別大会
+  // サンプル（16枠・BYE 2）：勝ち上がりの赤い実線と優勝までを一通り見せる完結デモ（BYE表示も残す）
   const sample16 = buildBracket(sample16Seeding(), { thirdPlace: true });
   const seed16 = new Map<TeamId, string>();
   for (let i = 0; i < 16; i++) seed16.set(`s${i}`, `${i + 1}`);
   const bracket16 = materializeBracket(sample16, {
     scenario: {
-      r1p2: { result: [2, 1] }, r1p3: { result: [2, 0] },
-      r1p4: { result: [2, 1] }, r1p5: { result: [2, 1] },
-      r1p6: { result: [2, 0] }, r1p7: { result: [2, 1] },
-      r2p0: { inProgress: '3番台' },
+      // 1回戦（r1p0/r1p1 は BYE。残り6試合）
+      r1p2: { result: [3, 1] }, r1p3: { result: [3, 2] },
+      r1p4: { result: [3, 0] }, r1p5: { result: [3, 2] },
+      r1p6: { result: [3, 1] }, r1p7: { result: [1, 3] },
+      // 準々決勝
+      r2p0: { result: [3, 2] }, r2p1: { result: [2, 3] },
+      r2p2: { result: [3, 1] }, r2p3: { result: [3, 0] },
+      // 準決勝
+      r3p0: { result: [3, 2] }, r3p1: { result: [1, 3] },
+      // 決勝・3位決定戦
+      r4p0: { result: [3, 2] },
+      third: { result: [3, 1] },
     },
     seqBase: seq + 100,
     teamName: (id) => (id ? `シード${seed16.get(id) ?? ''}` : '勝者待ち'),

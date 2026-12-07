@@ -12,15 +12,15 @@ import type { BracketNode } from '@/lib/demo';
 import { t } from '@/lib/messages';
 
 const PILL_W = 168;
-const PILL_H = 30;
+const PILL_H = 32;
 const COL_GAP = 40;
 const IN_GAP = 6;
-const OUT_GAP = 16;
+const OUT_GAP = 26;
 const HEAD_H = 28;
 
 const RED = 'var(--danger-solid)';
 const SELF = 'var(--accent-solid)';
-const DIM = 'var(--border)';
+const DIM = 'var(--border-subtle)';
 
 type Orientation = 'responsive' | 'symmetric' | 'horizontal';
 type Slot = 'a' | 'b';
@@ -151,7 +151,10 @@ export function BracketView({
   const championTeam = finalKey ? (byMatch.get(finalKey)?.winnerTeamId ?? null) : null;
   const champIsMine = championTeam != null && championTeam === myTeamId;
 
-  // 線のセグメントを色付きで平らに展開（罫線→赤→自分 の順で重ねる）
+  // 中央パネルの幅（左右対称は横に広げ、決勝→優勝の線をパネル端まで伸ばす）
+  const champExt = mode === 'symmetric' ? COL_GAP / 2 : 0;
+
+  // 勝ち上がり線：勝者＝太い赤の実線、敗者・未定＝細い淡線。罫線→赤→自分 の順で重ねる。
   const segs = useMemo(() => {
     const out: { d: string; stroke: string; w: number; z: number }[] = [];
     for (const c of layout.connectors) {
@@ -160,18 +163,51 @@ export function BracketView({
       for (const s of c.segments) {
         const isWinnerPath = c.decided && (s.kind === c.winnerSlot || s.kind === 'onward');
         let stroke = DIM;
-        let w = 1.5;
+        let w = 1.25;
         let z = 0;
         if (isWinnerPath) {
           stroke = selfWin ? SELF : RED;
-          w = 2.5;
-          z = selfWin ? 2 : 1;
+          w = 3.5;
+          z = selfWin ? 3 : 2;
         }
-        const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
+        // 決勝→優勝の線は中央パネルの左右端まで伸ばして、パネルへつながって見せる
+        let pts = s.points;
+        if (c.toChampion && champExt && (s.kind === 'a' || s.kind === 'b')) {
+          pts = pts.map((p, i) =>
+            i === pts.length - 1 ? { x: p.x + (s.kind === 'a' ? -champExt : champExt), y: p.y } : p,
+          );
+        }
+        const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
         out.push({ d, stroke, w, z });
       }
     }
     return out.sort((a, b) => a.z - b.z);
+  }, [layout, byMatch, myTeamId, champExt]);
+
+  // スコアは枠の中ではなく、参照画像のように線の肘（バーの手前）に置く
+  const scoreTags = useMemo(() => {
+    const out: { x: number; y: number; legs: number; win: boolean; mine: boolean }[] = [];
+    for (const c of layout.connectors) {
+      const node = byMatch.get(c.matchKey);
+      if (!node) continue;
+      for (const slot of ['a', 'b'] as const) {
+        const legs = slot === 'a' ? node.legsA : node.legsB;
+        if (legs == null) continue;
+        const seg = c.segments.find((s) => s.kind === slot);
+        if (!seg || seg.points.length < 2) continue;
+        const p0 = seg.points[0]!;
+        const p1 = seg.points[1]!;
+        const teamId = slot === 'a' ? node.teamAId : node.teamBId;
+        out.push({
+          x: p0.x + (p1.x - p0.x) * 0.58,
+          y: p0.y,
+          legs,
+          win: node.winnerTeamId != null && node.winnerTeamId === teamId,
+          mine: myTeamId != null && teamId === myTeamId,
+        });
+      }
+    }
+    return out;
   }, [layout, byMatch, myTeamId]);
 
   // 試合中の「試合中 ◯番台」キャプション（各試合の下のピルの下に）
@@ -238,6 +274,23 @@ export function BracketView({
             ))}
           </svg>
 
+          {/* スコア（線の肘に白チップで載せる＝参照画像の見え方） */}
+          {scoreTags.map((s, i) => (
+            <span
+              key={i}
+              className="tnum pointer-events-none absolute z-[1] rounded-[4px] bg-surface px-1 text-[11px] font-semibold leading-none"
+              style={{
+                left: s.x,
+                top: s.y + HEAD_H,
+                transform: 'translate(-50%, -50%)',
+                color: s.mine ? 'var(--accent-text)' : s.win ? 'var(--text)' : 'var(--text-muted)',
+              }}
+              aria-hidden
+            >
+              {s.legs}
+            </span>
+          ))}
+
           {/* 出場者ピル */}
           {layout.pills.map((p) => {
             const node = byMatch.get(p.matchKey);
@@ -268,28 +321,44 @@ export function BracketView({
             </span>
           ))}
 
-          {/* 優勝 */}
-          {layout.champion && (
-            <div
-              className="absolute flex items-center justify-center rounded-[7px] border px-3"
-              style={{
-                left: layout.champion.x,
-                top: layout.champion.y + HEAD_H,
-                width: PILL_W,
-                height: PILL_H,
-                borderColor: champIsMine ? SELF : championName ? 'var(--text)' : DIM,
-                borderWidth: championName ? 2 : 1,
-              }}
-            >
-              <span className="mr-1 text-[10px] font-medium text-muted">{t.bracket.champion}</span>
-              <span
-                className={cx('clip text-[13px]', championName && 'font-semibold')}
-                style={{ color: champIsMine ? 'var(--accent-text)' : championName ? 'var(--text)' : 'var(--text-muted)' }}
-              >
-                {championName ?? t.bracket.tbd}
-              </span>
-            </div>
-          )}
+          {/* 優勝（中央の主役パネル。確定時はターコイズのグラデで強調＝大会完了の特別扱い） */}
+          {layout.champion &&
+            (() => {
+              const cxc = layout.champion.x + PILL_W / 2;
+              const cyc = layout.champion.y + HEAD_H + PILL_H / 2;
+              const big = mode === 'symmetric';
+              const W = big ? PILL_W + COL_GAP : PILL_W;
+              const H = big ? 128 : 54;
+              const decided = championName != null;
+              const ink = decided ? 'var(--accent-contrast)' : 'var(--text-muted)';
+              return (
+                <div
+                  className={cx(
+                    'absolute z-[2] flex flex-col items-center justify-center rounded-[14px] px-3 text-center',
+                    big ? 'gap-1' : 'gap-0.5',
+                  )}
+                  style={{
+                    left: cxc - W / 2,
+                    top: cyc - H / 2,
+                    width: W,
+                    height: H,
+                    background: decided ? 'var(--grad-primary)' : 'var(--bg-subtle)',
+                    border: decided ? 'none' : `1px solid ${champIsMine ? SELF : 'var(--border)'}`,
+                    boxShadow: decided ? 'var(--shadow-primary)' : 'none',
+                  }}
+                >
+                  <span className="text-[10px] font-bold tracking-[0.14em]" style={{ color: ink, opacity: decided ? 0.9 : 1 }}>
+                    {t.bracket.champion}
+                  </span>
+                  <span
+                    className={cx('clip font-bold', big ? 'text-[17px]' : 'text-[13px]')}
+                    style={{ color: ink, maxWidth: W - 24 }}
+                  >
+                    {championName ?? t.bracket.tbd}
+                  </span>
+                </div>
+              );
+            })()}
         </div>
       </div>
 
@@ -386,7 +455,8 @@ function Pill({
       <span className={cx('clip min-w-0 flex-1 text-[12px]', bright && 'font-semibold')} style={{ color: textColor }}>
         {content}
       </span>
-      {legs != null && (
+      {/* スコアは本体では線の肘に出すため枠内には出さない。3位決定戦（fullWidth）だけ枠内に表示 */}
+      {fullWidth && legs != null && (
         <span className="tnum shrink-0 text-[12px]" style={{ color: isMine ? 'var(--accent-text)' : isWinner ? 'var(--text)' : 'var(--text-muted)' }}>
           {legs}
         </span>
