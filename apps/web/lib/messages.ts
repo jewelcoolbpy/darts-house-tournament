@@ -68,7 +68,10 @@ export const t = {
   },
   report: {
     title: '結果を入力',
+    pickLeg: '取ったLEGを選んでください',
     pickWinner: '勝ったチームをタップしてください',
+    leg: (n: number) => `${n}LEG目`,
+    current: '現在',
     toConfirm: '確認する',
     confirmTitle: '相手チームと確認をしてください',
     confirmQ: '結果を提出しますか？',
