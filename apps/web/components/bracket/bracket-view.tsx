@@ -155,21 +155,42 @@ export function BracketView({
   const champExt = mode === 'symmetric' ? COL_GAP / 2 : 0;
 
   // 勝ち上がり線：勝者＝太い赤の実線、敗者・未定＝細い淡線。罫線→赤→自分 の順で重ねる。
+  // 縦線（bar）は決着時に「勝者側の半分だけ」色線にして、横線→縦線→次ラウンドの赤を連続させる。
   const segs = useMemo(() => {
     const out: { d: string; stroke: string; w: number; z: number }[] = [];
+    const WIN_W = 3.5;
+    const DIM_W = 1.25;
+    const line = (x0: number, y0: number, x1: number, y1: number) => `M${x0} ${y0} L${x1} ${y1}`;
     for (const c of layout.connectors) {
       const node = byMatch.get(c.matchKey);
       const selfWin = !!node && node.winnerTeamId != null && node.winnerTeamId === myTeamId;
+      const winColor = selfWin ? SELF : RED;
+      const winZ = selfWin ? 3 : 2;
+      const onwardSeg = c.segments.find((s) => s.kind === 'onward');
+      const winnerSeg = c.winnerSlot ? c.segments.find((s) => s.kind === c.winnerSlot) : undefined;
+      const junctionY = onwardSeg?.points[0]?.y;
+
       for (const s of c.segments) {
-        const isWinnerPath = c.decided && (s.kind === c.winnerSlot || s.kind === 'onward');
-        let stroke = DIM;
-        let w = 1.25;
-        let z = 0;
-        if (isWinnerPath) {
-          stroke = selfWin ? SELF : RED;
-          w = 3.5;
-          z = selfWin ? 3 : 2;
+        // 縦線：決着時は勝者の高さ→分岐点を色線、分岐点→敗者の高さを淡線に分割
+        if (s.kind === 'bar') {
+          const x = s.points[0]!.x;
+          const y0 = s.points[0]!.y;
+          const y1 = s.points[1]!.y;
+          if (c.decided && winnerSeg && junctionY != null) {
+            const winY = winnerSeg.points[1]!.y;
+            const loseY = winY === y0 ? y1 : y0;
+            out.push({ d: line(x, winY, x, junctionY), stroke: winColor, w: WIN_W, z: winZ });
+            out.push({ d: line(x, junctionY, x, loseY), stroke: DIM, w: DIM_W, z: 0 });
+          } else {
+            out.push({ d: line(x, y0, x, y1), stroke: DIM, w: DIM_W, z: 0 });
+          }
+          continue;
         }
+
+        const isWinnerPath = c.decided && (s.kind === c.winnerSlot || s.kind === 'onward');
+        const stroke = isWinnerPath ? winColor : DIM;
+        const w = isWinnerPath ? WIN_W : DIM_W;
+        const z = isWinnerPath ? winZ : 0;
         // 決勝→優勝の線は中央パネルの左右端まで伸ばして、パネルへつながって見せる
         let pts = s.points;
         if (c.toChampion && champExt && (s.kind === 'a' || s.kind === 'b')) {
@@ -181,8 +202,30 @@ export function BracketView({
         out.push({ d, stroke, w, z });
       }
     }
+
+    // 左右対称（PC・掲示）では2回戦以降の名前を省くので、枠の分だけ線が途切れる。枠の位置をブリッジでつなぐ。
+    // その試合に勝って次へ進むチームだけ赤（自分はターコイズ）の実線＝勝者の赤い線が優勝まで途切れず続く。
+    // 負けたチームの枠は淡線にして、赤い線はそのチームが敗れたノードで止まって見える。
+    // 横型（スマホ）は各回戦の枠を名前付きで表示するためブリッジ不要。
+    for (const p of mode === 'symmetric' ? layout.pills : []) {
+      if (p.roundNo <= 1) continue;
+      const node = byMatch.get(p.matchKey);
+      if (!node) continue;
+      const teamId = p.slot === 'a' ? node.teamAId : node.teamBId;
+      if (teamId == null) continue;
+      const won = node.winnerTeamId != null && node.winnerTeamId === teamId;
+      const mine = teamId === myTeamId;
+      const y = p.y + p.h / 2;
+      out.push({
+        d: line(p.x, y, p.x + p.w, y),
+        stroke: won ? (mine ? SELF : RED) : DIM,
+        w: won ? WIN_W : DIM_W,
+        z: won ? (mine ? 3 : 2) : 0,
+      });
+    }
+
     return out.sort((a, b) => a.z - b.z);
-  }, [layout, byMatch, myTeamId, champExt]);
+  }, [layout, byMatch, myTeamId, champExt, mode]);
 
   // スコアは枠の中ではなく、参照画像のように線の肘（バーの手前）に置く
   const scoreTags = useMemo(() => {
@@ -291,8 +334,10 @@ export function BracketView({
             </span>
           ))}
 
-          {/* 出場者ピル */}
+          {/* 出場者ピル。左右対称（PC・掲示）は名前を最初の回戦だけに出し、以降は赤い線を辿らせてスッキリさせる。
+              横型（スマホ）は各回戦を名前付きで表示（スクロールで1列ずつ見るため文脈が必要）。 */}
           {layout.pills.map((p) => {
+            if (mode === 'symmetric' && p.roundNo > 1) return null;
             const node = byMatch.get(p.matchKey);
             if (!node) return null;
             return (
