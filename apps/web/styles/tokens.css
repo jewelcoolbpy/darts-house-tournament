@@ -73,6 +73,9 @@
   --info-solid: var(--c-info);
   --disabled: var(--c-disabled);
 
+  /* 決勝トーナメントの勝ち上がり線（ユーザー指定・2026-12） */
+  --bracket-line: #ff926c;
+
   /* ===== 余白（4px 基準。PART B 8） ===== */
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;

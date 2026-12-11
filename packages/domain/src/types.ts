@@ -306,6 +306,11 @@ export interface BracketLayoutOptions {
   readonly inGap: number;
   /** 試合どうしの間隔（広い） */
   readonly outGap: number;
+  /**
+   * 横型のみ：2回戦以降の列幅を pillW と別に細くする（スマホで1画面に収めるため）。
+   * 省略時は全列 pillW（従来どおり）。1回戦だけ pillW、以降は advColW。
+   */
+  readonly advColW?: number;
 }
 
 export type BracketSide = 'left' | 'right' | 'center';

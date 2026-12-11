@@ -11,16 +11,16 @@ import { cx } from '@/lib/cx';
 import type { BracketNode } from '@/lib/demo';
 import { t } from '@/lib/messages';
 
-const PILL_W = 168;
-const PILL_H = 32;
-const COL_GAP = 40;
-const IN_GAP = 6;
-const OUT_GAP = 26;
-const HEAD_H = 28;
+// 左右対称（PC・掲示）と、横型コンパクト（スマホ＝1画面に収める）でサイズを分ける。
+const GEO_SYM = { pillW: 168, pillH: 32, colGap: 40, inGap: 6, outGap: 26 };
+// スマホ：1回戦だけ名前を出す幅、2回戦以降は advColW で細い線だけの列にして横幅を節約。縦に伸ばす。
+const GEO_H = { pillW: 124, pillH: 30, colGap: 12, inGap: 5, outGap: 22, advColW: 14 };
 
-const RED = 'var(--danger-solid)';
+const RED = 'var(--bracket-line)'; // 勝ち上がり線（ユーザー指定 #ff926c）
 const SELF = 'var(--accent-solid)';
 const DIM = 'var(--border-subtle)';
+const WIN_W = 3.5;
+const DIM_W = 1.25;
 
 type Orientation = 'responsive' | 'symmetric' | 'horizontal';
 type Slot = 'a' | 'b';
@@ -50,12 +50,13 @@ export function BracketView({
   slug: string;
   orientation?: Orientation;
   maxScale?: number;
-  /** 広い画面で 560px 列から中央そろえで広げる（参加者画面用）。P-09 は false で全幅 */
+  /** 広い画面で列から中央そろえで広げる（参加者画面用）。P-09 は false で全幅 */
   bleed?: boolean;
 }) {
   const wide = useWide();
   const mode: 'horizontal' | 'symmetric' =
     orientation === 'responsive' ? (wide ? 'symmetric' : 'horizontal') : orientation;
+  const geo = mode === 'symmetric' ? GEO_SYM : GEO_H;
 
   const third = nodes.find((n) => n.isThirdPlace) ?? null;
 
@@ -73,11 +74,12 @@ export function BracketView({
     }));
     const layout = layoutBracket(input, {
       orientation: mode,
-      pillW: PILL_W,
-      pillH: PILL_H,
-      colGap: COL_GAP,
-      inGap: IN_GAP,
-      outGap: OUT_GAP,
+      pillW: geo.pillW,
+      pillH: geo.pillH,
+      colGap: geo.colGap,
+      inGap: geo.inGap,
+      outGap: geo.outGap,
+      ...(mode === 'horizontal' ? { advColW: GEO_H.advColW } : {}),
     });
     const byMatch = new Map(main.map((n) => [n.bracketKey, n]));
     const feederRef = new Map<string, string>();
@@ -89,20 +91,7 @@ export function BracketView({
     const maxRound = Math.max(...main.map((n) => n.roundNo));
     const finalKey = main.find((n) => n.roundNo === maxRound)?.bracketKey ?? null;
     return { layout, byMatch, feederRef, finalKey };
-  }, [nodes, mode]);
-
-  const headings = useMemo(() => {
-    const seen = new Map<string, { x: number; label: string }>();
-    for (const p of layout.pills) {
-      const node = byMatch.get(p.matchKey);
-      if (!node) continue;
-      const k = `${p.roundNo}:${p.side}`;
-      if (!seen.has(k)) seen.set(k, { x: p.x, label: node.roundLabel });
-    }
-    const arr = [...seen.values()];
-    if (layout.champion && mode === 'horizontal') arr.push({ x: layout.champion.x, label: t.bracket.champion });
-    return arr;
-  }, [layout, byMatch, mode]);
+  }, [nodes, mode, geo]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [containerW, setContainerW] = useState(0);
@@ -115,31 +104,14 @@ export function BracketView({
     return () => ro.disconnect();
   }, []);
 
-  const [fit, setFit] = useState(false);
   const stageW = layout.width;
-  const stageH = HEAD_H + layout.height;
+  const stageH = layout.height;
 
+  // どちらのモードも横スクロールせず幅に収める。左右対称は小さい表を拡大してもよい。
   let scale = 1;
-  if (mode === 'symmetric') {
-    scale = containerW ? Math.min(maxScale, Math.max(0.5, containerW / stageW)) : 1;
-  } else if (fit) {
-    scale = containerW ? Math.min(1, containerW / stageW) : 1;
+  if (containerW && stageW) {
+    scale = mode === 'symmetric' ? Math.min(maxScale, Math.max(0.5, containerW / stageW)) : Math.min(1, containerW / stageW);
   }
-
-  // 初期表示：自分のチームの位置へ寄せる（横型のみ）
-  useEffect(() => {
-    if (mode !== 'horizontal' || fit || !myTeamId) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    let best: { x: number; r: number } | null = null;
-    for (const p of layout.pills) {
-      const n = byMatch.get(p.matchKey);
-      if (!n) continue;
-      const teamId = p.slot === 'a' ? n.teamAId : n.teamBId;
-      if (teamId === myTeamId && (!best || p.roundNo > best.r)) best = { x: p.x, r: p.roundNo };
-    }
-    if (best) el.scrollLeft = Math.max(0, best.x - 24);
-  }, [mode, fit, myTeamId, layout, byMatch]);
 
   const [sel, setSel] = useState<BracketNode | null>(null);
 
@@ -151,15 +123,14 @@ export function BracketView({
   const championTeam = finalKey ? (byMatch.get(finalKey)?.winnerTeamId ?? null) : null;
   const champIsMine = championTeam != null && championTeam === myTeamId;
 
-  // 中央パネルの幅（左右対称は横に広げ、決勝→優勝の線をパネル端まで伸ばす）
-  const champExt = mode === 'symmetric' ? COL_GAP / 2 : 0;
+  // 左右対称は決勝→優勝の線を中央パネルの端まで伸ばす
+  const champExt = mode === 'symmetric' ? geo.colGap / 2 : 0;
 
-  // 勝ち上がり線：勝者＝太い赤の実線、敗者・未定＝細い淡線。罫線→赤→自分 の順で重ねる。
-  // 縦線（bar）は決着時に「勝者側の半分だけ」色線にして、横線→縦線→次ラウンドの赤を連続させる。
+  // 勝ち上がり線：勝者＝太い実線(#ff926c／自分はターコイズ)、敗者・未定＝細い淡線。
+  // 縦線(bar)は決着時に勝者側の半分だけ色線にして、横→縦→次ラウンドの線を連続させる。
+  // 名前を省いた2回戦以降の枠は、勝者の枠だけブリッジ(色の実線)でつないで優勝まで途切れさせない。
   const segs = useMemo(() => {
     const out: { d: string; stroke: string; w: number; z: number }[] = [];
-    const WIN_W = 3.5;
-    const DIM_W = 1.25;
     const line = (x0: number, y0: number, x1: number, y1: number) => `M${x0} ${y0} L${x1} ${y1}`;
     for (const c of layout.connectors) {
       const node = byMatch.get(c.matchKey);
@@ -171,7 +142,6 @@ export function BracketView({
       const junctionY = onwardSeg?.points[0]?.y;
 
       for (const s of c.segments) {
-        // 縦線：決着時は勝者の高さ→分岐点を色線、分岐点→敗者の高さを淡線に分割
         if (s.kind === 'bar') {
           const x = s.points[0]!.x;
           const y0 = s.points[0]!.y;
@@ -191,23 +161,17 @@ export function BracketView({
         const stroke = isWinnerPath ? winColor : DIM;
         const w = isWinnerPath ? WIN_W : DIM_W;
         const z = isWinnerPath ? winZ : 0;
-        // 決勝→優勝の線は中央パネルの左右端まで伸ばして、パネルへつながって見せる
         let pts = s.points;
         if (c.toChampion && champExt && (s.kind === 'a' || s.kind === 'b')) {
-          pts = pts.map((p, i) =>
-            i === pts.length - 1 ? { x: p.x + (s.kind === 'a' ? -champExt : champExt), y: p.y } : p,
-          );
+          pts = pts.map((p, i) => (i === pts.length - 1 ? { x: p.x + (s.kind === 'a' ? -champExt : champExt), y: p.y } : p));
         }
         const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
         out.push({ d, stroke, w, z });
       }
     }
 
-    // 左右対称（PC・掲示）では2回戦以降の名前を省くので、枠の分だけ線が途切れる。枠の位置をブリッジでつなぐ。
-    // その試合に勝って次へ進むチームだけ赤（自分はターコイズ）の実線＝勝者の赤い線が優勝まで途切れず続く。
-    // 負けたチームの枠は淡線にして、赤い線はそのチームが敗れたノードで止まって見える。
-    // 横型（スマホ）は各回戦の枠を名前付きで表示するためブリッジ不要。
-    for (const p of mode === 'symmetric' ? layout.pills : []) {
+    // ブリッジ（2回戦以降は名前を出さず枠が無いので、勝者の枠位置を色線でつなぐ）
+    for (const p of layout.pills) {
       if (p.roundNo <= 1) continue;
       const node = byMatch.get(p.matchKey);
       if (!node) continue;
@@ -225,35 +189,9 @@ export function BracketView({
     }
 
     return out.sort((a, b) => a.z - b.z);
-  }, [layout, byMatch, myTeamId, champExt, mode]);
+  }, [layout, byMatch, myTeamId, champExt]);
 
-  // スコアは枠の中ではなく、参照画像のように線の肘（バーの手前）に置く
-  const scoreTags = useMemo(() => {
-    const out: { x: number; y: number; legs: number; win: boolean; mine: boolean }[] = [];
-    for (const c of layout.connectors) {
-      const node = byMatch.get(c.matchKey);
-      if (!node) continue;
-      for (const slot of ['a', 'b'] as const) {
-        const legs = slot === 'a' ? node.legsA : node.legsB;
-        if (legs == null) continue;
-        const seg = c.segments.find((s) => s.kind === slot);
-        if (!seg || seg.points.length < 2) continue;
-        const p0 = seg.points[0]!;
-        const p1 = seg.points[1]!;
-        const teamId = slot === 'a' ? node.teamAId : node.teamBId;
-        out.push({
-          x: p0.x + (p1.x - p0.x) * 0.58,
-          y: p0.y,
-          legs,
-          win: node.winnerTeamId != null && node.winnerTeamId === teamId,
-          mine: myTeamId != null && teamId === myTeamId,
-        });
-      }
-    }
-    return out;
-  }, [layout, byMatch, myTeamId]);
-
-  // 試合中の「試合中 ◯番台」キャプション（各試合の下のピルの下に）
+  // 試合中の「試合中 ◯番台」キャプション
   const liveCaptions = useMemo(() => {
     const out: { x: number; y: number; label: string }[] = [];
     const byKey = new Map(layout.pills.map((p) => [`${p.matchKey}:${p.slot}`, p]));
@@ -262,11 +200,13 @@ export function BracketView({
       const pa = byKey.get(`${n.bracketKey}:a`);
       const pb = byKey.get(`${n.bracketKey}:b`);
       if (!pa || !pb) continue;
+      // 名前を出す1回戦だけ枠下にキャプションを出す（2回戦以降は線だけなので省略）
+      if (pa.roundNo > 1) continue;
       const low = pa.y >= pb.y ? pa : pb;
-      out.push({ x: low.x, y: low.y + PILL_H, label: n.boardName ? t.bracket.onBoard(n.boardName) : t.state.in_progress });
+      out.push({ x: low.x, y: low.y + geo.pillH, label: n.boardName ? t.bracket.onBoard(n.boardName) : t.state.in_progress });
     }
     return out;
-  }, [layout, nodes]);
+  }, [layout, nodes, geo]);
 
   const stageStyle: React.CSSProperties = {
     width: stageW,
@@ -274,42 +214,15 @@ export function BracketView({
     transform: scale !== 1 ? `scale(${scale})` : undefined,
     transformOrigin: 'top left',
   };
-  const scrollable = mode === 'horizontal' && !fit;
 
   return (
     <div className={cx(bleed ? 'bk-bleed' : 'w-full')}>
-      {mode === 'horizontal' && (
-        <div className="mb-2 flex justify-end">
-          <Button variant="ghost" size="md" className="min-h-[44px] px-3 text-[13px]" onClick={() => setFit((v) => !v)} aria-pressed={fit}>
-            {fit ? t.bracket.fitReset : t.bracket.fitAll}
-          </Button>
-        </div>
-      )}
-
-      <div
-        ref={scrollRef}
-        className={cx(scrollable ? 'overflow-x-auto' : 'overflow-hidden', 'overscroll-x-contain')}
-        style={{ scrollSnapType: scrollable ? 'x proximity' : undefined, height: scale !== 1 ? stageH * scale : stageH }}
-        tabIndex={scrollable ? 0 : undefined}
-        role={scrollable ? 'group' : undefined}
-        aria-label={scrollable ? t.bracket.scrollHint : undefined}
-      >
+      <div ref={scrollRef} className="overflow-hidden" style={{ height: scale !== 1 ? stageH * scale : stageH }}>
         <div className="relative" style={stageStyle}>
-          {/* ラウンド見出し */}
-          {headings.map((h) => (
-            <div
-              key={`${h.label}-${h.x}`}
-              className="absolute text-center text-[12px] font-medium text-muted"
-              style={{ left: h.x, top: 0, width: PILL_W, height: HEAD_H, scrollSnapAlign: scrollable ? 'start' : undefined }}
-            >
-              {h.label}
-            </div>
-          ))}
-
           {/* 勝ち上がりの線（SVG 1枚） */}
           <svg
             className="pointer-events-none absolute"
-            style={{ left: 0, top: HEAD_H, width: layout.width, height: layout.height, overflow: 'visible' }}
+            style={{ left: 0, top: 0, width: layout.width, height: layout.height, overflow: 'visible' }}
             aria-hidden
           >
             {segs.map((s, i) => (
@@ -317,27 +230,9 @@ export function BracketView({
             ))}
           </svg>
 
-          {/* スコア（線の肘に白チップで載せる＝参照画像の見え方） */}
-          {scoreTags.map((s, i) => (
-            <span
-              key={i}
-              className="tnum pointer-events-none absolute z-[1] rounded-[4px] bg-surface px-1 text-[11px] font-semibold leading-none"
-              style={{
-                left: s.x,
-                top: s.y + HEAD_H,
-                transform: 'translate(-50%, -50%)',
-                color: s.mine ? 'var(--accent-text)' : s.win ? 'var(--text)' : 'var(--text-muted)',
-              }}
-              aria-hidden
-            >
-              {s.legs}
-            </span>
-          ))}
-
-          {/* 出場者ピル。左右対称（PC・掲示）は名前を最初の回戦だけに出し、以降は赤い線を辿らせてスッキリさせる。
-              横型（スマホ）は各回戦を名前付きで表示（スクロールで1列ずつ見るため文脈が必要）。 */}
+          {/* 出場者ピル：名前は1回戦だけ。2回戦以降は赤い線を辿れば勝ち上がりが分かる（スッキリ・スマホ節約） */}
           {layout.pills.map((p) => {
-            if (mode === 'symmetric' && p.roundNo > 1) return null;
+            if (p.roundNo > 1) return null;
             const node = byMatch.get(p.matchKey);
             if (!node) return null;
             return (
@@ -346,7 +241,9 @@ export function BracketView({
                 node={node}
                 slot={p.slot}
                 x={p.x}
-                y={p.y + HEAD_H}
+                y={p.y}
+                w={p.w}
+                h={p.h}
                 myTeamId={myTeamId}
                 feederRef={feederRef}
                 onSelect={() => setSel(node)}
@@ -359,29 +256,26 @@ export function BracketView({
             <span
               key={i}
               className="absolute flex items-center gap-1 text-[11px] font-medium text-live-text"
-              style={{ left: c.x + 2, top: c.y + HEAD_H + 1, width: PILL_W }}
+              style={{ left: c.x + 2, top: c.y + 1, width: geo.pillW }}
             >
               <span className="animate-live size-1.5 rounded-full" style={{ backgroundColor: 'var(--live-solid)' }} aria-hidden />
               {c.label}
             </span>
           ))}
 
-          {/* 優勝（中央の主役パネル。確定時はターコイズのグラデで強調＝大会完了の特別扱い） */}
+          {/* 優勝（主役パネル。確定時はターコイズのグラデで強調＝大会完了の特別扱い） */}
           {layout.champion &&
             (() => {
-              const cxc = layout.champion.x + PILL_W / 2;
-              const cyc = layout.champion.y + HEAD_H + PILL_H / 2;
+              const cxc = layout.champion.x + layout.champion.w / 2;
+              const cyc = layout.champion.y + layout.champion.h / 2;
               const big = mode === 'symmetric';
-              const W = big ? PILL_W + COL_GAP : PILL_W;
-              const H = big ? 128 : 54;
+              const W = big ? layout.champion.w + geo.colGap : layout.champion.w;
+              const H = big ? 128 : 52;
               const decided = championName != null;
               const ink = decided ? 'var(--accent-contrast)' : 'var(--text-muted)';
               return (
                 <div
-                  className={cx(
-                    'absolute z-[2] flex flex-col items-center justify-center rounded-[14px] px-3 text-center',
-                    big ? 'gap-1' : 'gap-0.5',
-                  )}
+                  className={cx('absolute z-[2] flex flex-col items-center justify-center rounded-[14px] px-2 text-center', big ? 'gap-1' : 'gap-0.5')}
                   style={{
                     left: cxc - W / 2,
                     top: cyc - H / 2,
@@ -395,10 +289,7 @@ export function BracketView({
                   <span className="text-[10px] font-bold tracking-[0.14em]" style={{ color: ink, opacity: decided ? 0.9 : 1 }}>
                     {t.bracket.champion}
                   </span>
-                  <span
-                    className={cx('clip font-bold', big ? 'text-[17px]' : 'text-[13px]')}
-                    style={{ color: ink, maxWidth: W - 24 }}
-                  >
+                  <span className={cx('clip font-bold', big ? 'text-[17px]' : 'text-[13px]')} style={{ color: ink, maxWidth: W - 16 }}>
                     {championName ?? t.bracket.tbd}
                   </span>
                 </div>
@@ -411,9 +302,9 @@ export function BracketView({
       {third && (
         <section className="mt-6">
           <h3 className="mb-2 text-[12px] font-medium text-muted">{third.roundLabel}</h3>
-          <div className="relative max-w-[360px]" style={{ height: PILL_H * 2 + IN_GAP }}>
-            <Pill node={third} slot="a" x={0} y={0} myTeamId={myTeamId} feederRef={feederRef} onSelect={() => setSel(third)} fullWidth />
-            <Pill node={third} slot="b" x={0} y={PILL_H + IN_GAP} myTeamId={myTeamId} feederRef={feederRef} onSelect={() => setSel(third)} fullWidth />
+          <div className="relative max-w-[360px]" style={{ height: geo.pillH * 2 + geo.inGap }}>
+            <Pill node={third} slot="a" x={0} y={0} w={geo.pillW} h={geo.pillH} myTeamId={myTeamId} feederRef={feederRef} onSelect={() => setSel(third)} fullWidth />
+            <Pill node={third} slot="b" x={0} y={geo.pillH + geo.inGap} w={geo.pillW} h={geo.pillH} myTeamId={myTeamId} feederRef={feederRef} onSelect={() => setSel(third)} fullWidth />
           </div>
         </section>
       )}
@@ -428,6 +319,8 @@ function Pill({
   slot,
   x,
   y,
+  w,
+  h,
   myTeamId,
   feederRef,
   onSelect,
@@ -437,6 +330,8 @@ function Pill({
   slot: Slot;
   x: number;
   y: number;
+  w: number;
+  h: number;
   myTeamId: string | null;
   feederRef: Map<string, string>;
   onSelect: () => void;
@@ -445,7 +340,6 @@ function Pill({
   const teamId = slot === 'a' ? node.teamAId : node.teamBId;
   const name = slot === 'a' ? node.teamA : node.teamB;
   const seed = slot === 'a' ? node.seedA : node.seedB;
-  const legs = slot === 'a' ? node.legsA : node.legsB;
 
   const isWinner = node.winnerTeamId != null && node.winnerTeamId === teamId;
   const isLoser = node.winnerTeamId != null && !isWinner && teamId != null;
@@ -488,10 +382,10 @@ function Pill({
       type="button"
       data-testid="bk-pill"
       onClick={onSelect}
-      className={cx('flex items-center gap-1.5 rounded-[7px] border bg-surface px-3 text-left', fullWidth ? 'relative w-full' : 'absolute')}
+      className={cx('flex items-center gap-1.5 rounded-[7px] border bg-surface px-2.5 text-left', fullWidth ? 'relative w-full' : 'absolute')}
       style={{
-        ...(fullWidth ? {} : { left: x, top: y, width: PILL_W }),
-        height: PILL_H,
+        ...(fullWidth ? {} : { left: x, top: y, width: w }),
+        height: h,
         borderColor,
         borderWidth: bright || live ? 2 : 1,
       }}
@@ -500,12 +394,6 @@ function Pill({
       <span className={cx('clip min-w-0 flex-1 text-[12px]', bright && 'font-semibold')} style={{ color: textColor }}>
         {content}
       </span>
-      {/* スコアは本体では線の肘に出すため枠内には出さない。3位決定戦（fullWidth）だけ枠内に表示 */}
-      {fullWidth && legs != null && (
-        <span className="tnum shrink-0 text-[12px]" style={{ color: isMine ? 'var(--accent-text)' : isWinner ? 'var(--text)' : 'var(--text-muted)' }}>
-          {legs}
-        </span>
-      )}
     </button>
   );
 }

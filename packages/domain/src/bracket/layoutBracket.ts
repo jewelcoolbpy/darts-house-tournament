@@ -44,7 +44,7 @@ export function layoutBracket(
 
   return options.orientation === 'symmetric'
     ? layoutSymmetric(main, finalMatch, R, colPitch, geo)
-    : layoutHorizontal(main, finalMatch, R, colPitch, geo);
+    : layoutHorizontal(main, finalMatch, R, colPitch, geo, options.advColW);
 }
 
 interface Geo {
@@ -90,38 +90,49 @@ function center(p: XY, geo: Geo): XY {
   return { x: p.x, y: p.y + geo.pillH / 2 };
 }
 
-/** 横型：左→右。2ピルを束ねて右の勝者ピルへ。 */
+/** 横型：左→右。2ピルを束ねて右の勝者ピルへ。advColW 指定時は2回戦以降の列幅を細くする（スマホ用）。 */
 function layoutHorizontal(
   main: readonly BracketLayoutMatch[],
   finalMatch: BracketLayoutMatch,
   R: number,
   colPitch: number,
   geo: Geo,
+  advColW?: number,
 ): BracketLayout {
   const y = computeY(main, geo);
+  const variable = advColW != null && advColW > 0;
+  // 列幅：1回戦は pillW（名前を出す）、2回戦以降は advColW（線だけなので細く）
+  const wOf = (r: number): number => (variable && r > 1 ? advColW : geo.pillW);
+  const xOf = (r: number): number => {
+    if (!variable) return (r - 1) * colPitch;
+    if (r <= 1) return 0;
+    return geo.pillW + geo.colGap + (r - 2) * (advColW + geo.colGap);
+  };
+
   const pos = new Map<string, XY>(); // `${key}:${slot}` -> top-left
   const pills: BracketPill[] = [];
   for (const m of main) {
-    const x = (m.roundNo - 1) * colPitch;
+    const x = xOf(m.roundNo);
+    const w = wOf(m.roundNo);
     for (const slot of ['a', 'b'] as const) {
       const yy = y.get(`${m.key}:${slot}`)!;
       pos.set(`${m.key}:${slot}`, { x, y: yy });
-      pills.push({ matchKey: m.key, slot, roundNo: m.roundNo, x, y: yy, w: geo.pillW, h: geo.pillH, side: 'center' });
+      pills.push({ matchKey: m.key, slot, roundNo: m.roundNo, x, y: yy, w, h: geo.pillH, side: 'center' });
     }
   }
 
   // 優勝（決勝の右、決勝2ピルの中央）
-  const champX = R * colPitch;
+  const champX = variable ? xOf(R) + wOf(R) + geo.colGap : R * colPitch;
   const champY = (y.get(`${finalMatch.key}:a`)! + y.get(`${finalMatch.key}:b`)!) / 2;
   const champion: BracketChampion = { x: champX, y: champY, w: geo.pillW, h: geo.pillH };
 
   const connectors: BracketConnector[] = [];
   for (const m of main) {
     const parentCenter = parentPillCenter(m, pos, champion, R, geo, 'right');
-    connectors.push(bracketConnector(m, pos, parentCenter, geo, 'right'));
+    connectors.push(bracketConnector(m, pos, parentCenter, geo, 'right', wOf(m.roundNo)));
   }
 
-  const width = champX + geo.pillW;
+  const width = champX + champion.w;
   const height = Math.max(...pills.map((p) => p.y + p.h), champion.y + champion.h);
   return { pills, connectors, champion, width, height };
 }
@@ -222,20 +233,21 @@ function parentPillCenter(
   return { x: pp.x + (dir === 'right' ? 0 : geo.pillW), y: pp.y + geo.pillH / 2 };
 }
 
-/** 2ピルを縦バーで束ね、勝者側＋onward を親ピルへ伸ばす折れ線 */
+/** 2ピルを縦バーで束ね、勝者側＋onward を親ピルへ伸ばす折れ線。selfW はこの試合のピル幅（横型の細い列に対応）。 */
 function bracketConnector(
   m: BracketLayoutMatch,
   pos: Map<string, XY>,
   parentCenter: XY,
   geo: Geo,
   dir: 'left' | 'right',
+  selfW: number = geo.pillW,
 ): BracketConnector {
   const a = pos.get(`${m.key}:a`)!;
   const b = pos.get(`${m.key}:b`)!;
   const ay = a.y + geo.pillH / 2;
   const by = b.y + geo.pillH / 2;
-  const edge = (p: XY) => (dir === 'right' ? p.x + geo.pillW : p.x);
-  const barX = dir === 'right' ? a.x + geo.pillW + geo.colGap / 2 : a.x - geo.colGap / 2;
+  const edge = (p: XY) => (dir === 'right' ? p.x + selfW : p.x);
+  const barX = dir === 'right' ? a.x + selfW + geo.colGap / 2 : a.x - geo.colGap / 2;
 
   const segments: BracketConnectorSeg[] = [
     { kind: 'a', points: [{ x: edge(a), y: ay }, { x: barX, y: ay }] },

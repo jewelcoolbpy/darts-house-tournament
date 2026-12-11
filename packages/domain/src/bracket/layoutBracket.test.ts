@@ -148,3 +148,30 @@ describe('layoutBracket（左右対称・ピル方式）', () => {
     });
   }
 });
+
+describe('layoutBracket（横型・advColW で2回戦以降を細くする＝スマホ1画面）', () => {
+  const ADV = 16;
+  for (const size of [8, 16]) {
+    it(`${size}チーム：1回戦だけ pillW、2回戦以降は advColW、全体幅が uniform より狭い`, () => {
+      const matches = buildBracket(seedingOf(size), { thirdPlace: true });
+      const input = toLayoutInput(matches);
+      const uniform = layoutBracket(input, OPTS);
+      const compact = layoutBracket(input, { ...OPTS, advColW: ADV });
+
+      const r1 = compact.pills.filter((p) => p.roundNo === 1);
+      const adv = compact.pills.filter((p) => p.roundNo > 1);
+      expect(r1.length).toBeGreaterThan(0);
+      expect(adv.length).toBeGreaterThan(0);
+      expect(r1.every((p) => p.w === OPTS.pillW)).toBe(true);
+      expect(adv.every((p) => p.w === ADV)).toBe(true);
+
+      // 1画面に収めるため、全体幅は従来（uniform）より確実に狭い
+      expect(compact.width).toBeLessThan(uniform.width);
+      // 高さ（縦の伸び）は維持
+      expect(compact.height).toBe(uniform.height);
+      // 枠どうしは重ならない（表示用座標として破綻しない）
+      const boxes = [...compact.pills, ...(compact.champion ? [compact.champion] : [])];
+      assertNoOverlap(boxes, (i) => String(i));
+    });
+  }
+});
